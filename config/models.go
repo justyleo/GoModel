@@ -16,7 +16,7 @@ type ModelsConfig struct {
 
 	// ConfiguredProviderModelsMode controls how providers.<name>.models and
 	// provider *_MODELS env vars affect the provider model inventory.
-	// Supported values: "fallback", "allowlist", "merge". Default: "allowlist".
+	// Supported values: "fallback", "allowlist", "merge". Default: "merge".
 	ConfiguredProviderModelsMode ConfiguredProviderModelsMode `yaml:"configured_provider_models_mode" env:"CONFIGURED_PROVIDER_MODELS_MODE"`
 }
 
@@ -49,7 +49,7 @@ func NormalizeConfiguredProviderModelsMode(mode ConfiguredProviderModelsMode) Co
 func ResolveConfiguredProviderModelsMode(mode ConfiguredProviderModelsMode) ConfiguredProviderModelsMode {
 	mode = NormalizeConfiguredProviderModelsMode(mode)
 	if mode == "" {
-		return ConfiguredProviderModelsModeAllowlist
+		return ConfiguredProviderModelsModeMerge
 	}
 	return mode
 }

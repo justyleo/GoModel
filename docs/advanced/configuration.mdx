@@ -289,11 +289,11 @@ Most providers can use a custom base URL via `<PROVIDER>_BASE_URL` (for example 
 Every provider type also accepts a comma-separated configured model list via
 `<PROVIDER>_MODELS`, for example `OPENROUTER_MODELS`, `ORACLE_MODELS`,
 `AZURE_MODELS`, `SGLANG_MODELS`, `VLLM_MODELS`, or `LLMD_MODELS`. By default,
-`CONFIGURED_PROVIDER_MODELS_MODE=allowlist` exposes only configured models for
-providers that define a list and skips their upstream `/models` calls. Set it
-to `fallback` to use configured lists only when upstream `/models` fails,
-returns nil, or returns an empty list. Set it to `merge` to combine upstream
-and configured models, de-duplicated by model ID. YAML
+`CONFIGURED_PROVIDER_MODELS_MODE=merge` combines upstream and configured
+models, de-duplicated by model ID. Set it to `allowlist` to expose only
+configured models and skip upstream `/models`, or to `fallback` to use the
+configured list only when upstream `/models` fails, returns nil, or returns an
+empty list. YAML
 `providers.<name>.models` provides the same model-list input for named provider
 blocks.
 
@@ -423,7 +423,7 @@ export ORACLE_BASE_URL="https://inference.generativeai.us-chicago-1.oci.oraclecl
 export ORACLE_MODELS="openai.gpt-oss-120b,xai.grok-3" # Optional configured model list
 export OPENROUTER_MODELS="openai/gpt-oss-120b,anthropic/claude-sonnet-4"
 export KILO_MODELS="anthropic/claude-sonnet-4.5,openai/gpt-5.5"
-export CONFIGURED_PROVIDER_MODELS_MODE="allowlist" # allowlist, fallback, or merge
+export CONFIGURED_PROVIDER_MODELS_MODE="merge" # merge (default), allowlist, or fallback
 export OLLAMA_BASE_URL="http://localhost:11434/v1" # Registers "ollama" provider
 export SGLANG_BASE_URL="http://localhost:30000/v1" # Registers keyless "sglang" provider
 # Optional: export SGLANG_API_KEY="token-abc123"
@@ -472,9 +472,9 @@ settings), use the YAML file:
 
 ```yaml
 models:
-  # allowlist is the default. Use fallback when configured lists should only be
-  # used if upstream is unavailable/empty, or merge to combine both lists.
-  configured_provider_models_mode: allowlist
+  # merge is the default. Use allowlist to expose only configured models, or
+  # fallback to use configured lists only if upstream is unavailable/empty.
+  configured_provider_models_mode: merge
 
 providers:
   # Override OpenAI base URL
@@ -519,7 +519,7 @@ providers:
     # api_key is optional; set it only when launch_server uses --api-key.
     # api_key: "token-abc123"
 
-  # Configure a model list for fallback or allowlist mode
+  # Configure a provider model list
   gemini:
     type: gemini
     api_key: "..."
@@ -539,10 +539,10 @@ providers:
 ```
 
 <Note>
-  `models:` works for every provider block. In allowlist mode (the default) it
-  becomes the exposed inventory for that provider and skips upstream `/models`.
-  In fallback mode it is a safety net when upstream `/models` is unavailable or
-  empty. In merge mode it is combined with the upstream inventory. For Oracle GenAI, see the [Oracle GenAI
+  `models:` works for every provider block. In merge mode (the default) it is
+  combined with the upstream inventory. In allowlist mode it becomes the exposed
+  inventory and skips upstream `/models`; in fallback mode it is a safety net
+  when upstream `/models` is unavailable or empty. For Oracle GenAI, see the [Oracle GenAI
   guide](/providers/oracle) for the required OCI policy and a tested configuration.
 </Note>
 

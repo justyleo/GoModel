@@ -274,8 +274,9 @@ func TestModelRegistry(t *testing.T) {
 		}
 	})
 
-	t.Run("ConfiguredModelsDefaultAllowlistModeSkipsUpstreamAndUsesConfiguredModels", func(t *testing.T) {
+	t.Run("ConfiguredModelsAllowlistModeSkipsUpstreamAndUsesConfiguredModels", func(t *testing.T) {
 		registry := NewModelRegistry()
+		registry.SetConfiguredProviderModelsMode(config.ConfiguredProviderModelsModeAllowlist)
 		var listCount atomic.Int32
 		mock := &countingRegistryMockProvider{
 			listCount: &listCount,
@@ -377,9 +378,8 @@ func TestModelRegistry(t *testing.T) {
 		}
 	})
 
-	t.Run("ConfiguredModelsMergeModeCombinesUpstreamAndConfiguredModels", func(t *testing.T) {
+	t.Run("ConfiguredModelsDefaultModeCombinesUpstreamAndConfiguredModels", func(t *testing.T) {
 		registry := NewModelRegistry()
-		registry.SetConfiguredProviderModelsMode(config.ConfiguredProviderModelsModeMerge)
 		var listCount atomic.Int32
 		mock := &countingRegistryMockProvider{
 			listCount: &listCount,

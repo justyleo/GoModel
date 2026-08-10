@@ -109,7 +109,7 @@ func buildDefaultConfig() *Config {
 		Models: ModelsConfig{
 			EnabledByDefault:                true,
 			KeepOnlyAliasesAtModelsEndpoint: false,
-			ConfiguredProviderModelsMode:    ConfiguredProviderModelsModeAllowlist,
+			ConfiguredProviderModelsMode:    ConfiguredProviderModelsModeMerge,
 		},
 		Cache: CacheConfig{
 			Model: ModelCacheConfig{

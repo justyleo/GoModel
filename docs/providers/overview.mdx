@@ -128,11 +128,10 @@ support, not every individual model capability exposed by an upstream provider.
   `ORACLE_MODELS=openai.gpt-oss-120b,xai.grok-3`. DeepSeek defaults to
   `https://api.deepseek.com`; set `DEEPSEEK_BASE_URL` only when using a
   compatible proxy or alternate DeepSeek endpoint. By default,
-  `CONFIGURED_PROVIDER_MODELS_MODE=allowlist` exposes only configured models for
-  providers that define a list, skipping their upstream `/models` calls. Set it
-  to `fallback` to use configured lists only when upstream `/models` is
-  unavailable or empty, or to `merge` to combine configured and upstream
-  models, de-duplicated by model ID.
+  `CONFIGURED_PROVIDER_MODELS_MODE=merge` combines configured and upstream
+  models, de-duplicated by model ID. Set it to `allowlist` to expose only
+  configured models and skip upstream `/models`, or to `fallback` to use the
+  configured list only when upstream `/models` is unavailable or empty.
 - **vLLM** — set `VLLM_API_KEY` only if the upstream server was started with
   `--api-key`.
 - **llm-d** — `LLMD_BASE_URL` is required. `LLMD_API_KEY` is optional and is

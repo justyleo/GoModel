@@ -19,7 +19,7 @@ server:
 
 models:
   enabled_by_default: true # env: MODELS_ENABLED_BY_DEFAULT; when false, models stay unavailable until an access override allows one or more user paths
-  configured_provider_models_mode: "allowlist" # env: CONFIGURED_PROVIDER_MODELS_MODE; "allowlist" exposes only configured models, "fallback" uses them only when upstream is unavailable/empty, "merge" combines both lists
+  configured_provider_models_mode: "merge" # env: CONFIGURED_PROVIDER_MODELS_MODE; "merge" combines configured and upstream models, "allowlist" exposes only configured models, "fallback" uses them only when upstream is unavailable/empty
 
 # Tagging based on headers: label every request from the listed headers. Labels
 # are recorded in usage tracking and audit logs. A header value can carry several
@@ -465,9 +465,9 @@ providers:
   #   api_key: "${GROQ_API_KEY}"
 
   # Example: OpenRouter with an explicit configured model list.
-  # In allowlist mode (default), only these models are exposed and upstream
-  # /models is skipped for this provider. Fallback mode uses this list only if
-  # upstream is unavailable or empty; merge mode combines both lists.
+  # In merge mode (default), this list is combined with upstream models.
+  # Allowlist mode exposes only these models and skips upstream /models;
+  # fallback mode uses this list only if upstream is unavailable or empty.
   # You can also set OPENROUTER_MODELS="openai/gpt-oss-120b,anthropic/claude-sonnet-4".
   # openrouter:
   #   type: "openrouter"
@@ -519,7 +519,7 @@ providers:
   # bedrock:
   #   type: "bedrock"
   #   base_url: "us-east-1"
-  #   # Optional configured model allowlist (model IDs or inference profiles)
+  #   # Optional configured model list (model IDs or inference profiles)
   #   # models:
   #   #   - anthropic.claude-3-5-haiku-20241022-v1:0
   #   #   - amazon.nova-lite-v1:0

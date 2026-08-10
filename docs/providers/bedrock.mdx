@@ -131,10 +131,10 @@ providers:
       - amazon.nova-lite-v1:0
 ```
 
-Behavior follows the global `CONFIGURED_PROVIDER_MODELS_MODE` — `allowlist`
-(default) exposes only configured models and skips the upstream call;
-`fallback` uses the list only when `ListFoundationModels` is unavailable or
-empty; `merge` combines both lists.
+Behavior follows the global `CONFIGURED_PROVIDER_MODELS_MODE` — `merge`
+(default) combines configured and upstream models; `allowlist` exposes only
+configured models and skips the upstream call; `fallback` uses the list only
+when `ListFoundationModels` is unavailable or empty.
 
 ## Multiple Bedrock providers
 
