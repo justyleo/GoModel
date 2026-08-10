@@ -412,6 +412,19 @@ func TestModelRegistry(t *testing.T) {
 		if registry.ModelCount() != 3 {
 			t.Fatalf("ModelCount() = %d, want 3", registry.ModelCount())
 		}
+		snapshots := registry.ProviderRuntimeSnapshots()
+		if len(snapshots) != 1 {
+			t.Fatalf("snapshots = %d, want 1", len(snapshots))
+		}
+		if snapshots[0].LastModelFetchSuccessAt == nil {
+			t.Fatal("LastModelFetchSuccessAt = nil, want successful merge recorded")
+		}
+		if snapshots[0].LastAvailabilityOKAt == nil {
+			t.Fatal("LastAvailabilityOKAt = nil, want successful upstream fetch recorded")
+		}
+		if snapshots[0].UsingCachedModels {
+			t.Fatal("UsingCachedModels = true after successful live merge")
+		}
 	})
 
 	t.Run("GetProvider", func(t *testing.T) {
