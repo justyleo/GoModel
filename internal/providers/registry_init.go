@@ -179,7 +179,7 @@ func (r *ModelRegistry) fetchAllProviderModels(
 				configuredUpstreamError = err.Error()
 				attrs = append(attrs, "error", err)
 				slog.Warn("upstream ListModels failed, using configured provider models", attrs...)
-			} else if configuredReason == configuredProviderModelsAllowlist {
+			} else if configuredReason == configuredProviderModelsAllowlist || configuredReason == configuredProviderModelsMerge {
 				slog.Debug("using configured provider models", attrs...)
 			} else {
 				slog.Warn("using configured provider models", attrs...)

@@ -131,7 +131,8 @@ support, not every individual model capability exposed by an upstream provider.
   `CONFIGURED_PROVIDER_MODELS_MODE=allowlist` exposes only configured models for
   providers that define a list, skipping their upstream `/models` calls. Set it
   to `fallback` to use configured lists only when upstream `/models` is
-  unavailable or empty.
+  unavailable or empty, or to `merge` to combine configured and upstream
+  models, de-duplicated by model ID.
 - **vLLM** — set `VLLM_API_KEY` only if the upstream server was started with
   `--api-key`.
 - **llm-d** — `LLMD_BASE_URL` is required. `LLMD_API_KEY` is optional and is

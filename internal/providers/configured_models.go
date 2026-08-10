@@ -14,6 +14,7 @@ type configuredProviderModelsApplyReason string
 const (
 	configuredProviderModelsNotApplied    configuredProviderModelsApplyReason = ""
 	configuredProviderModelsAllowlist     configuredProviderModelsApplyReason = "allowlist"
+	configuredProviderModelsMerge         configuredProviderModelsApplyReason = "merge"
 	configuredProviderModelsUpstreamError configuredProviderModelsApplyReason = "upstream_error"
 	configuredProviderModelsUpstreamNil   configuredProviderModelsApplyReason = "upstream_nil"
 	configuredProviderModelsUpstreamEmpty configuredProviderModelsApplyReason = "upstream_empty"
@@ -60,6 +61,9 @@ func applyConfiguredProviderModels(
 	if mode == config.ConfiguredProviderModelsModeAllowlist {
 		return configuredProviderModelsResponse(providerName, providerType, configuredModels, upstream, fallbackCreated), configuredProviderModelsAllowlist
 	}
+	if mode == config.ConfiguredProviderModelsModeMerge && upstreamErr == nil && upstream != nil && len(upstream.Data) > 0 {
+		return mergedConfiguredProviderModelsResponse(providerName, providerType, configuredModels, upstream, fallbackCreated), configuredProviderModelsMerge
+	}
 
 	if upstreamErr != nil {
 		return configuredProviderModelsResponse(providerName, providerType, configuredModels, upstream, fallbackCreated), configuredProviderModelsUpstreamError
@@ -71,6 +75,42 @@ func applyConfiguredProviderModels(
 		return configuredProviderModelsResponse(providerName, providerType, configuredModels, upstream, fallbackCreated), configuredProviderModelsUpstreamEmpty
 	}
 	return upstream, configuredProviderModelsNotApplied
+}
+
+func mergedConfiguredProviderModelsResponse(providerName, providerType string, configuredModels []string, upstream *core.ModelsResponse, fallbackCreated int64) *core.ModelsResponse {
+	configured := configuredProviderModelsResponse(providerName, providerType, configuredModels, upstream, fallbackCreated)
+	configuredByID := make(map[string]core.Model, len(configured.Data))
+	for _, model := range configured.Data {
+		configuredByID[model.ID] = model
+	}
+
+	data := make([]core.Model, 0, len(upstream.Data)+len(configured.Data))
+	seen := make(map[string]struct{}, cap(data))
+	for _, model := range upstream.Data {
+		modelID := strings.TrimSpace(model.ID)
+		if modelID == "" {
+			continue
+		}
+		if _, exists := seen[modelID]; exists {
+			continue
+		}
+		if configuredModel, ok := configuredByID[modelID]; ok {
+			model = configuredModel
+		} else {
+			model.ID = modelID
+		}
+		data = append(data, model)
+		seen[modelID] = struct{}{}
+	}
+	for _, model := range configured.Data {
+		if _, exists := seen[model.ID]; exists {
+			continue
+		}
+		data = append(data, model)
+		seen[model.ID] = struct{}{}
+	}
+
+	return &core.ModelsResponse{Object: "list", Data: data}
 }
 
 func configuredProviderModelsResponse(providerName, providerType string, configuredModels []string, upstream *core.ModelsResponse, fallbackCreated int64) *core.ModelsResponse {

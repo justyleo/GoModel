@@ -41,7 +41,8 @@ example `OPENROUTER_MODELS`, `ORACLE_MODELS`, `AZURE_MODELS`, `SGLANG_MODELS`,
 By default, configured lists are allowlists: only those models are exposed and
 upstream `/models` is skipped for providers that define a list. Set
 `CONFIGURED_PROVIDER_MODELS_MODE=fallback` to use configured lists only when
-upstream `/models` fails or is empty.
+upstream `/models` fails or is empty, or set it to `merge` to combine the
+upstream and configured lists, de-duplicated by model ID.
 
 ## Priority Order
 

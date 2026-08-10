@@ -1350,7 +1350,7 @@ func TestLoad_EnvOverridesDefaults(t *testing.T) {
 		t.Setenv("PORT", "5555")
 		t.Setenv("MODELS_ENABLED_BY_DEFAULT", "false")
 		t.Setenv("KEEP_ONLY_ALIASES_AT_MODELS_ENDPOINT", "true")
-		t.Setenv("CONFIGURED_PROVIDER_MODELS_MODE", "allowlist")
+		t.Setenv("CONFIGURED_PROVIDER_MODELS_MODE", "merge")
 		t.Setenv("USAGE_PRICING_RECALCULATION_ENABLED", "false")
 		t.Setenv("STORAGE_TYPE", "postgresql")
 		t.Setenv("POSTGRES_URL", "postgres://localhost/test")
@@ -1371,8 +1371,8 @@ func TestLoad_EnvOverridesDefaults(t *testing.T) {
 		if !cfg.Models.KeepOnlyAliasesAtModelsEndpoint {
 			t.Error("expected aliases-only models endpoint from env")
 		}
-		if cfg.Models.ConfiguredProviderModelsMode != ConfiguredProviderModelsModeAllowlist {
-			t.Errorf("expected configured provider models mode allowlist from env, got %q", cfg.Models.ConfiguredProviderModelsMode)
+		if cfg.Models.ConfiguredProviderModelsMode != ConfiguredProviderModelsModeMerge {
+			t.Errorf("expected configured provider models mode merge from env, got %q", cfg.Models.ConfiguredProviderModelsMode)
 		}
 		if cfg.Usage.PricingRecalculationEnabled {
 			t.Error("expected usage pricing recalculation to be disabled from env")

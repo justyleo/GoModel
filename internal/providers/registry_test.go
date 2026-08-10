@@ -377,6 +377,43 @@ func TestModelRegistry(t *testing.T) {
 		}
 	})
 
+	t.Run("ConfiguredModelsMergeModeCombinesUpstreamAndConfiguredModels", func(t *testing.T) {
+		registry := NewModelRegistry()
+		registry.SetConfiguredProviderModelsMode(config.ConfiguredProviderModelsModeMerge)
+		var listCount atomic.Int32
+		mock := &countingRegistryMockProvider{
+			listCount: &listCount,
+			registryMockProvider: &registryMockProvider{
+				name: "test",
+				modelsResponse: &core.ModelsResponse{
+					Object: "list",
+					Data: []core.Model{
+						{ID: "shared", Object: "model", OwnedBy: "upstream"},
+						{ID: "upstream-only", Object: "model", OwnedBy: "upstream"},
+					},
+				},
+			},
+		}
+		registry.RegisterProviderWithNameAndType(mock, "test", "test-type")
+		registry.SetProviderConfiguredModels("test", []string{"shared", "configured-only"})
+
+		if err := registry.Initialize(context.Background()); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		if listCount.Load() != 1 {
+			t.Fatalf("ListModels calls = %d, want 1", listCount.Load())
+		}
+		for _, modelID := range []string{"shared", "upstream-only", "configured-only"} {
+			if !registry.Supports(modelID) {
+				t.Fatalf("expected merged registry to support %q", modelID)
+			}
+		}
+		if registry.ModelCount() != 3 {
+			t.Fatalf("ModelCount() = %d, want 3", registry.ModelCount())
+		}
+	})
+
 	t.Run("GetProvider", func(t *testing.T) {
 		registry := NewModelRegistry()
 		mock := &registryMockProvider{
