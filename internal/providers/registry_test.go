@@ -138,6 +138,7 @@ func TestModelRegistry(t *testing.T) {
 
 	t.Run("ConfiguredModelsFallbackModeKeepsUpstreamWhenAvailable", func(t *testing.T) {
 		registry := NewModelRegistry()
+		registry.SetConfiguredProviderModelsMode(config.ConfiguredProviderModelsModeFallback)
 		mock := &registryMockProvider{
 			name: "test",
 			modelsResponse: &core.ModelsResponse{
@@ -166,6 +167,7 @@ func TestModelRegistry(t *testing.T) {
 
 	t.Run("ConfiguredModelsFallbackModeUsesConfiguredWhenUpstreamFails", func(t *testing.T) {
 		registry := NewModelRegistry()
+		registry.SetConfiguredProviderModelsMode(config.ConfiguredProviderModelsModeFallback)
 		mock := &registryMockProvider{
 			name: "test",
 			err:  errors.New("models unavailable"),
@@ -272,9 +274,8 @@ func TestModelRegistry(t *testing.T) {
 		}
 	})
 
-	t.Run("ConfiguredModelsAllowlistModeSkipsUpstreamAndUsesConfiguredModels", func(t *testing.T) {
+	t.Run("ConfiguredModelsDefaultAllowlistModeSkipsUpstreamAndUsesConfiguredModels", func(t *testing.T) {
 		registry := NewModelRegistry()
-		registry.SetConfiguredProviderModelsMode(config.ConfiguredProviderModelsModeAllowlist)
 		var listCount atomic.Int32
 		mock := &countingRegistryMockProvider{
 			listCount: &listCount,

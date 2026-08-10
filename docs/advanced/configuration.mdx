@@ -289,10 +289,10 @@ Most providers can use a custom base URL via `<PROVIDER>_BASE_URL` (for example 
 Every provider type also accepts a comma-separated configured model list via
 `<PROVIDER>_MODELS`, for example `OPENROUTER_MODELS`, `ORACLE_MODELS`,
 `AZURE_MODELS`, `SGLANG_MODELS`, `VLLM_MODELS`, or `LLMD_MODELS`. By default,
-`CONFIGURED_PROVIDER_MODELS_MODE=fallback` uses configured lists only when
-upstream `/models` fails, returns nil, or returns an empty list. Set
-`CONFIGURED_PROVIDER_MODELS_MODE=allowlist` to expose only configured models for
-providers that define a list and skip their upstream `/models` calls. YAML
+`CONFIGURED_PROVIDER_MODELS_MODE=allowlist` exposes only configured models for
+providers that define a list and skips their upstream `/models` calls. Set it
+to `fallback` to use configured lists only when upstream `/models` fails,
+returns nil, or returns an empty list. YAML
 `providers.<name>.models` provides the same model-list input for named provider
 blocks.
 
@@ -422,7 +422,7 @@ export ORACLE_BASE_URL="https://inference.generativeai.us-chicago-1.oci.oraclecl
 export ORACLE_MODELS="openai.gpt-oss-120b,xai.grok-3" # Optional configured model list
 export OPENROUTER_MODELS="openai/gpt-oss-120b,anthropic/claude-sonnet-4"
 export KILO_MODELS="anthropic/claude-sonnet-4.5,openai/gpt-5.5"
-export CONFIGURED_PROVIDER_MODELS_MODE="fallback" # fallback or allowlist
+export CONFIGURED_PROVIDER_MODELS_MODE="allowlist" # allowlist or fallback
 export OLLAMA_BASE_URL="http://localhost:11434/v1" # Registers "ollama" provider
 export SGLANG_BASE_URL="http://localhost:30000/v1" # Registers keyless "sglang" provider
 # Optional: export SGLANG_API_KEY="token-abc123"
@@ -471,9 +471,9 @@ settings), use the YAML file:
 
 ```yaml
 models:
-  # fallback is the default. Use allowlist when configured provider model lists
-  # should hide upstream models and skip upstream /models calls.
-  configured_provider_models_mode: fallback
+  # allowlist is the default. Use fallback when configured provider model lists
+  # should only be used if upstream /models is unavailable or empty.
+  configured_provider_models_mode: allowlist
 
 providers:
   # Override OpenAI base URL
@@ -538,9 +538,10 @@ providers:
 ```
 
 <Note>
-  `models:` works for every provider block. In fallback mode it is a safety net
-  when upstream `/models` is unavailable or empty. In allowlist mode it becomes
-  the exposed inventory for that provider and skips upstream `/models`. For Oracle GenAI, see the [Oracle GenAI
+  `models:` works for every provider block. In allowlist mode (the default) it
+  becomes the exposed inventory for that provider and skips upstream `/models`.
+  In fallback mode it is a safety net when upstream `/models` is unavailable or
+  empty. For Oracle GenAI, see the [Oracle GenAI
   guide](/providers/oracle) for the required OCI policy and a tested configuration.
 </Note>
 

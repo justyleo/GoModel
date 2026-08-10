@@ -19,7 +19,7 @@ server:
 
 models:
   enabled_by_default: true # env: MODELS_ENABLED_BY_DEFAULT; when false, models stay unavailable until an access override allows one or more user paths
-  configured_provider_models_mode: "fallback" # env: CONFIGURED_PROVIDER_MODELS_MODE; "fallback" uses configured lists only when upstream /models is unavailable/empty, "allowlist" exposes only configured models and skips upstream /models for configured lists
+  configured_provider_models_mode: "allowlist" # env: CONFIGURED_PROVIDER_MODELS_MODE; "allowlist" exposes only configured models and skips upstream /models for configured lists, "fallback" uses them only when upstream /models is unavailable/empty
 
 # Tagging based on headers: label every request from the listed headers. Labels
 # are recorded in usage tracking and audit logs. A header value can carry several
@@ -465,9 +465,9 @@ providers:
   #   api_key: "${GROQ_API_KEY}"
 
   # Example: OpenRouter with an explicit configured model list.
-  # In fallback mode (default), this list is used only if upstream /models is
-  # unavailable or empty. In allowlist mode, only these models are exposed and
-  # upstream /models is skipped for this provider.
+  # In allowlist mode (default), only these models are exposed and upstream
+  # /models is skipped for this provider. In fallback mode, this list is used
+  # only if upstream /models is unavailable or empty.
   # You can also set OPENROUTER_MODELS="openai/gpt-oss-120b,anthropic/claude-sonnet-4".
   # openrouter:
   #   type: "openrouter"
