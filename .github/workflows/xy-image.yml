@@ -1,4 +1,4 @@
-name: Build custom image
+name: Build xy image
 
 on:
   push:
@@ -40,8 +40,8 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=raw,value=custom
-            type=sha,prefix=custom-
+            type=raw,value=xy
+            type=sha,prefix=xy-
 
       - name: Build and push image
         uses: docker/build-push-action@v7
@@ -53,7 +53,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VERSION=custom
+            VERSION=xy
             COMMIT=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
