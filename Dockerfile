@@ -35,24 +35,20 @@ ENV TZ=Asia/Shanghai
 
 RUN apk add --no-cache ca-certificates tzdata \
 	&& cp /usr/share/zoneinfo/${TZ} /etc/localtime \
-	&& echo "${TZ}" > /etc/timezone \
-	&& addgroup -S -g 65532 nonroot \
-	&& adduser -S -D -H -u 65532 -G nonroot nonroot
+	&& echo "${TZ}" > /etc/timezone
 
 # Ownership proof for the MCP Registry; must match the name in server.json
 LABEL io.modelcontextprotocol.server.name="io.github.ENTERPILOT/gomodel"
 
 # Copy binary and runtime config
-COPY --from=builder --chown=65532:65532 /app/gomodel /app/gomodel
+COPY --from=builder /app/gomodel /app/gomodel
 COPY --from=builder /app/config/*.yaml /app/config/
 
-# Create writable .cache and data directories for nonroot user (UID=65532)
-COPY --from=builder --chown=65532:65532 /app/.cache /app/.cache
-COPY --from=builder --chown=65532:65532 /app/data /app/data
+# Copy runtime data directories
+COPY --from=builder /app/.cache /app/.cache
+COPY --from=builder /app/data /app/data
 
 WORKDIR /app
-
-USER 65532:65532
 
 EXPOSE 8080
 
