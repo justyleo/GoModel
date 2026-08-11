@@ -427,6 +427,36 @@ func TestModelRegistry(t *testing.T) {
 		}
 	})
 
+	t.Run("ConfiguredModelsDefaultModeFinishesWhenUpstreamIsEmpty", func(t *testing.T) {
+		registry := NewModelRegistry()
+		mock := &registryMockProvider{
+			name:           "test",
+			modelsResponse: &core.ModelsResponse{Object: "list"},
+		}
+		registry.RegisterProviderWithNameAndType(mock, "test", "test-type")
+		registry.SetProviderConfiguredModels("test", []string{"configured-only"})
+
+		if err := registry.Initialize(context.Background()); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !registry.Supports("configured-only") {
+			t.Fatal("expected configured model when upstream inventory is empty")
+		}
+		snapshots := registry.ProviderRuntimeSnapshots()
+		if len(snapshots) != 1 {
+			t.Fatalf("snapshots = %d, want 1", len(snapshots))
+		}
+		if !snapshots[0].RegistryInitialized {
+			t.Fatal("RegistryInitialized = false after configured inventory was applied")
+		}
+		if snapshots[0].UsingCachedModels {
+			t.Fatal("UsingCachedModels = true after configured inventory was applied")
+		}
+		if snapshots[0].LastModelFetchError != "" {
+			t.Fatalf("LastModelFetchError = %q, want empty for an empty upstream response without error", snapshots[0].LastModelFetchError)
+		}
+	})
+
 	t.Run("GetProvider", func(t *testing.T) {
 		registry := NewModelRegistry()
 		mock := &registryMockProvider{
