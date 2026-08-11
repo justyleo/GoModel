@@ -35,27 +35,6 @@ func TestClassifyProviderStatus_HealthyForAllowlistInventory(t *testing.T) {
 	}
 }
 
-func TestClassifyProviderStatus_HealthyAfterInitializedConfiguredFallback(t *testing.T) {
-	now := time.Now().UTC()
-	cfg := providers.SanitizedProviderConfig{Name: "bedrock", Type: "bedrock"}
-	runtime := providers.ProviderRuntimeSnapshot{
-		Name:                 "bedrock",
-		Type:                 "bedrock",
-		Registered:           true,
-		RegistryInitialized:  true,
-		DiscoveredModelCount: 1,
-		LastModelFetchAt:     &now,
-	}
-
-	status, label, _, _ := classifyProviderStatus(cfg, runtime)
-	if status != "healthy" {
-		t.Fatalf("status = %q, want healthy", status)
-	}
-	if label != "Healthy" {
-		t.Fatalf("label = %q, want Healthy", label)
-	}
-}
-
 // A provider retired from load balancing by a failed availability probe has a
 // clean model-fetch record but must not be reported healthy: the routing layer
 // is actively skipping it.

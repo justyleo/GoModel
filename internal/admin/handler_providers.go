@@ -226,7 +226,6 @@ func classifyProviderStatus(cfg providers.SanitizedProviderConfig, runtime provi
 	availabilityError := strings.TrimSpace(runtime.LastAvailabilityError)
 	configuredName := strings.TrimSpace(cfg.Name)
 	usingCachedModels := runtime.Registered &&
-		!runtime.RegistryInitialized &&
 		runtime.DiscoveredModelCount > 0 &&
 		modelFetchError == "" &&
 		runtime.LastModelFetchSuccessAt == nil
