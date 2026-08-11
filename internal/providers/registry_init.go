@@ -237,23 +237,19 @@ func (r *ModelRegistry) fetchAllProviderModels(
 			lastModelFetchError: configuredUpstreamError,
 		}
 		// Mark the inventory as authoritatively populated when this fetch is the
-		// last word on the provider's model list. That covers three cases:
-		//  - upstream succeeded without a configured overlay — reason is
-		//    configuredProviderModelsNotApplied
+		// last word on the provider's model list. That covers two cases:
+		//  - upstream succeeded (no allowlist, or allowlist overlaid on a real
+		//    response) — reason is configuredProviderModelsNotApplied
 		//  - allowlist mode intentionally skipped upstream and produced the
 		//    inventory from configuration — reason is configuredProviderModelsAllowlist
-		//  - merge mode combined a successful upstream response with configured
-		//    models — reason is configuredProviderModelsMerge
 		// Fallback cases (configured*UpstreamError, *Nil, *Empty) keep
 		// lastModelFetchSuccessAt unset so health surfaces "live refresh failed,
 		// serving configured fallback".
 		if configuredReason == configuredProviderModelsNotApplied ||
-			configuredReason == configuredProviderModelsAllowlist ||
-			configuredReason == configuredProviderModelsMerge {
+			configuredReason == configuredProviderModelsAllowlist {
 			runtimeUpdate.lastModelFetchSuccessAt = fetchAt
 		}
-		if configuredReason == configuredProviderModelsNotApplied ||
-			configuredReason == configuredProviderModelsMerge {
+		if configuredReason == configuredProviderModelsNotApplied {
 			runtimeUpdate.lastAvailabilityCheckAt = fetchAt
 			runtimeUpdate.lastAvailabilityOKAt = fetchAt
 		}
