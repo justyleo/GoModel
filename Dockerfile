@@ -21,9 +21,11 @@ COPY . .
 ARG VERSION=dev
 ARG COMMIT=none
 ARG DATE=unknown
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOARM=${TARGETVARIANT#v} go build \
+
+RUN mkdir -p /app/bin && \
+	CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOARM=${TARGETVARIANT#v} go build \
 	-ldflags="-s -w -X github.com/enterpilot/gomodel/internal/version.Version=${VERSION} -X github.com/enterpilot/gomodel/internal/version.Commit=${COMMIT} -X github.com/enterpilot/gomodel/internal/version.Date=${DATE}" \
-	-o /app/gomodel ./cmd/gomodel
+	-o /app/bin/gomodel ./cmd/gomodel
 
 # Create .cache and data directories for runtime (with placeholder for COPY)
 RUN mkdir -p /app/.cache /app/data && touch /app/.cache/.keep /app/data/.keep
@@ -41,7 +43,7 @@ RUN apk add --no-cache ca-certificates tzdata \
 LABEL io.modelcontextprotocol.server.name="io.github.ENTERPILOT/gomodel"
 
 # Copy binary and runtime config
-COPY --from=builder /app/gomodel /app/gomodel
+COPY --from=builder /app/bin/gomodel /app/bin/gomodel
 COPY --from=builder /app/config/*.yaml /app/config/
 
 # Copy runtime data directories
@@ -52,6 +54,6 @@ WORKDIR /app
 
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/app/gomodel", "--health"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/app/bin/gomodel", "--health"]
 
-ENTRYPOINT ["/app/gomodel"]
+ENTRYPOINT ["/app/bin/gomodel"]
