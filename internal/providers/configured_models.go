@@ -61,7 +61,7 @@ func applyConfiguredProviderModels(
 	if mode == config.ConfiguredProviderModelsModeAllowlist {
 		return configuredProviderModelsResponse(providerName, providerType, configuredModels, upstream, fallbackCreated), configuredProviderModelsAllowlist
 	}
-	if mode == config.ConfiguredProviderModelsModeMerge && upstreamErr == nil && upstream != nil && len(upstream.Data) > 0 {
+	if mode == config.ConfiguredProviderModelsModeMerge && upstreamErr == nil && upstream != nil {
 		return mergedConfiguredProviderModelsResponse(providerName, providerType, configuredModels, upstream, fallbackCreated), configuredProviderModelsMerge
 	}
 

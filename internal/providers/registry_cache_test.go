@@ -616,6 +616,93 @@ func TestCacheFile(t *testing.T) {
 }
 
 func TestInitializeAsync(t *testing.T) {
+	t.Run("QueuedRefreshCoversProvidersRegisteredDuringEarlierSweep", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		cacheFile := filepath.Join(tmpDir, "models.json")
+		modelCache := modelcache.ModelCache{
+			UpdatedAt: time.Now().UTC(),
+			Providers: map[string]modelcache.CachedProvider{
+				"late": {
+					ProviderType: "test",
+					OwnedBy:      "late",
+					Models:       []modelcache.CachedModel{{ID: "cached-model"}},
+				},
+			},
+		}
+		data, err := json.Marshal(modelCache)
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		if err := os.WriteFile(cacheFile, data, 0o644); err != nil {
+			t.Fatalf("os.WriteFile() error = %v", err)
+		}
+
+		registry := NewModelRegistry()
+		registry.SetCache(modelcache.NewLocalCache(cacheFile))
+		blocking := &registryMockProvider{
+			name:              "blocking",
+			listModelsDelay:   time.Hour,
+			listModelsStarted: make(chan struct{}, 1),
+			listModelsBlocked: make(chan struct{}, 1),
+			listModelsRelease: make(chan struct{}),
+		}
+		registry.RegisterProviderWithNameAndType(blocking, "blocking", "test")
+		registry.initializeAsync(context.Background(), 20*time.Millisecond)
+
+		select {
+		case <-blocking.listModelsStarted:
+		case <-time.After(time.Second):
+			t.Fatal("first async refresh did not start")
+		}
+
+		late := &registryMockProvider{
+			name: "late",
+			modelsResponse: &core.ModelsResponse{
+				Object: "list",
+				Data:   []core.Model{{ID: "live-model", Object: "model", OwnedBy: "late"}},
+			},
+		}
+		registry.RegisterProviderWithNameAndType(late, "late", "test")
+		registry.initializeAsync(context.Background(), 20*time.Millisecond)
+		if !registry.Supports("late/cached-model") {
+			t.Fatal("late provider cache was not loaded before its queued refresh")
+		}
+
+		select {
+		case <-blocking.listModelsBlocked:
+		case <-time.After(time.Second):
+			t.Fatal("first async refresh did not reach its deadline")
+		}
+		time.Sleep(30 * time.Millisecond)
+		close(blocking.listModelsRelease)
+
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			if registry.Supports("late/live-model") {
+				if !registry.IsInitialized() {
+					t.Fatal("registry remained uninitialized after the queued refresh")
+				}
+				snapshots := registry.ProviderRuntimeSnapshots()
+				found := false
+				for _, snapshot := range snapshots {
+					if snapshot.Name != "late" {
+						continue
+					}
+					found = true
+					if snapshot.LastModelFetchSuccessAt == nil {
+						t.Fatal("late provider has live inventory but no successful refresh timestamp")
+					}
+				}
+				if !found {
+					t.Fatal("late provider runtime snapshot is missing")
+				}
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("queued async refresh expired before it could discover the late provider")
+	})
+
 	t.Run("LoadsFromCacheImmediately", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		cacheFile := filepath.Join(tmpDir, "models.json")

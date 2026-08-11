@@ -182,6 +182,12 @@ func (r *ModelRegistry) fetchAllProviderModels(
 			} else if configuredReason == configuredProviderModelsAllowlist || configuredReason == configuredProviderModelsMerge {
 				slog.Debug("using configured provider models", attrs...)
 			} else {
+				switch configuredReason {
+				case configuredProviderModelsUpstreamNil:
+					configuredUpstreamError = "provider returned nil model list"
+				case configuredProviderModelsUpstreamEmpty:
+					configuredUpstreamError = "provider returned empty model list"
+				}
 				slog.Warn("using configured provider models", attrs...)
 			}
 			err = nil
@@ -237,19 +243,23 @@ func (r *ModelRegistry) fetchAllProviderModels(
 			lastModelFetchError: configuredUpstreamError,
 		}
 		// Mark the inventory as authoritatively populated when this fetch is the
-		// last word on the provider's model list. That covers two cases:
-		//  - upstream succeeded (no allowlist, or allowlist overlaid on a real
-		//    response) — reason is configuredProviderModelsNotApplied
+		// last word on the provider's model list. That covers three cases:
+		//  - upstream succeeded without a configured overlay — reason is
+		//    configuredProviderModelsNotApplied
 		//  - allowlist mode intentionally skipped upstream and produced the
 		//    inventory from configuration — reason is configuredProviderModelsAllowlist
+		//  - merge mode combined a successful upstream response (including an
+		//    empty list) with configured models — reason is configuredProviderModelsMerge
 		// Fallback cases (configured*UpstreamError, *Nil, *Empty) keep
 		// lastModelFetchSuccessAt unset so health surfaces "live refresh failed,
 		// serving configured fallback".
 		if configuredReason == configuredProviderModelsNotApplied ||
-			configuredReason == configuredProviderModelsAllowlist {
+			configuredReason == configuredProviderModelsAllowlist ||
+			configuredReason == configuredProviderModelsMerge {
 			runtimeUpdate.lastModelFetchSuccessAt = fetchAt
 		}
-		if configuredReason == configuredProviderModelsNotApplied {
+		if configuredReason == configuredProviderModelsNotApplied ||
+			configuredReason == configuredProviderModelsMerge {
 			runtimeUpdate.lastAvailabilityCheckAt = fetchAt
 			runtimeUpdate.lastAvailabilityOKAt = fetchAt
 		}
@@ -511,6 +521,10 @@ func registryRefreshAcquireError(err error) *core.GatewayError {
 // Returns immediately after loading cache. The background goroutine will update models
 // and save to cache when network fetch completes.
 func (r *ModelRegistry) InitializeAsync(ctx context.Context) {
+	r.initializeAsync(ctx, 60*time.Second)
+}
+
+func (r *ModelRegistry) initializeAsync(ctx context.Context, timeout time.Duration) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -522,14 +536,26 @@ func (r *ModelRegistry) InitializeAsync(ctx context.Context) {
 		slog.Info("serving traffic with cached models while refreshing", "cached_models", cached)
 	}
 
-	// Start background initialization. Derive the timeout from the caller's
-	// ctx so shutdown cancellation propagates instead of leaving the goroutine
-	// running until the 60s timeout fires on its own.
+	// Wait for any earlier refresh before starting this refresh's network
+	// budget. InitializeAsync can be called again after providers are registered
+	// from the credential store; starting the timeout before acquiring the
+	// semaphore can make both startup refreshes expire together, leaving the
+	// later providers permanently on their cached inventory.
 	go func() {
-		initCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		release, err := r.acquireRefresh(ctx)
+		if err != nil {
+			slog.Warn("background model initialization failed", "error", err)
+			return
+		}
+
+		initCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 
-		if err := r.Initialize(initCtx); err != nil {
+		err = func() error {
+			defer release()
+			return r.initialize(initCtx)
+		}()
+		if err != nil {
 			slog.Warn("background model initialization failed", "error", err)
 			return
 		}

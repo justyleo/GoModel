@@ -211,6 +211,31 @@ func TestModelRegistry(t *testing.T) {
 		}
 	})
 
+	t.Run("ConfiguredModelsFallbackModeRecordsEmptyUpstreamAsDegraded", func(t *testing.T) {
+		registry := NewModelRegistry()
+		registry.SetConfiguredProviderModelsMode(config.ConfiguredProviderModelsModeFallback)
+		mock := &registryMockProvider{
+			name:           "test",
+			modelsResponse: &core.ModelsResponse{Object: "list"},
+		}
+		registry.RegisterProviderWithNameAndType(mock, "test", "test")
+		registry.SetProviderConfiguredModels("test", []string{"configured-model"})
+
+		if err := registry.Initialize(context.Background()); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		snapshots := registry.ProviderRuntimeSnapshots()
+		if len(snapshots) != 1 {
+			t.Fatalf("snapshots = %d, want 1", len(snapshots))
+		}
+		if snapshots[0].LastModelFetchError != "provider returned empty model list" {
+			t.Fatalf("LastModelFetchError = %q, want empty-list fallback error", snapshots[0].LastModelFetchError)
+		}
+		if snapshots[0].LastModelFetchSuccessAt != nil {
+			t.Fatalf("LastModelFetchSuccessAt = %v, want nil for fallback inventory", snapshots[0].LastModelFetchSuccessAt)
+		}
+	})
+
 	t.Run("SuccessfulLiveModelFetchClearsAvailabilityError", func(t *testing.T) {
 		registry := NewModelRegistry()
 		mock := &registryMockProvider{
@@ -411,6 +436,46 @@ func TestModelRegistry(t *testing.T) {
 		}
 		if registry.ModelCount() != 3 {
 			t.Fatalf("ModelCount() = %d, want 3", registry.ModelCount())
+		}
+		snapshots := registry.ProviderRuntimeSnapshots()
+		if len(snapshots) != 1 {
+			t.Fatalf("snapshots = %d, want 1", len(snapshots))
+		}
+		if snapshots[0].LastModelFetchSuccessAt == nil {
+			t.Fatal("LastModelFetchSuccessAt = nil, want successful merge recorded")
+		}
+		if snapshots[0].LastAvailabilityOKAt == nil {
+			t.Fatal("LastAvailabilityOKAt = nil, want successful upstream fetch recorded")
+		}
+		if snapshots[0].UsingCachedModels {
+			t.Fatal("UsingCachedModels = true after successful live merge")
+		}
+	})
+
+	t.Run("ConfiguredModelsDefaultModeMergesEmptyUpstreamWithConfiguredModels", func(t *testing.T) {
+		registry := NewModelRegistry()
+		mock := &registryMockProvider{
+			name:           "test",
+			modelsResponse: &core.ModelsResponse{Object: "list"},
+		}
+		registry.RegisterProviderWithNameAndType(mock, "test", "test-type")
+		registry.SetProviderConfiguredModels("test", []string{"configured-only"})
+
+		if err := registry.Initialize(context.Background()); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !registry.Supports("configured-only") {
+			t.Fatal("expected configured model when upstream inventory is empty")
+		}
+		snapshots := registry.ProviderRuntimeSnapshots()
+		if len(snapshots) != 1 {
+			t.Fatalf("snapshots = %d, want 1", len(snapshots))
+		}
+		if snapshots[0].LastModelFetchSuccessAt == nil {
+			t.Fatal("LastModelFetchSuccessAt = nil after successful empty-list merge")
+		}
+		if snapshots[0].UsingCachedModels {
+			t.Fatal("UsingCachedModels = true after successful empty-list merge")
 		}
 	})
 

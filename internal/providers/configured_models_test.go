@@ -93,3 +93,22 @@ func TestApplyConfiguredProviderModels_MergeUsesConfiguredModelsWhenUpstreamFail
 		t.Fatalf("resp = %+v, want configured fallback model", resp)
 	}
 }
+
+func TestApplyConfiguredProviderModels_MergeTreatsEmptyUpstreamAsSuccessfulUnion(t *testing.T) {
+	resp, reason := applyConfiguredProviderModels(
+		"test",
+		"test-type",
+		config.ConfiguredProviderModelsModeMerge,
+		[]string{"configured-only"},
+		&core.ModelsResponse{Object: "list"},
+		nil,
+		123,
+	)
+
+	if reason != configuredProviderModelsMerge {
+		t.Fatalf("reason = %q, want %q", reason, configuredProviderModelsMerge)
+	}
+	if resp == nil || len(resp.Data) != 1 || resp.Data[0].ID != "configured-only" {
+		t.Fatalf("resp = %+v, want configured model unioned with empty upstream", resp)
+	}
+}
