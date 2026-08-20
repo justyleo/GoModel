@@ -238,7 +238,7 @@ func New(provider core.RoutableProvider, cfg *Config) *Server {
 
 	// Admin dashboard pages and static assets skip auth (/* enables prefix matching)
 	if cfg != nil && cfg.AdminUIEnabled && cfg.DashboardHandler != nil {
-		authSkipPaths = append(authSkipPaths, "/admin/dashboard", "/admin/dashboard/*", "/admin/static/*")
+		authSkipPaths = append(authSkipPaths, "/", "/admin/dashboard", "/admin/dashboard/*", "/admin/static/*")
 	}
 	// When no bootstrap master key is configured, keep admin APIs reachable so
 	// the dashboard can recover managed-key access instead of locking itself out.
@@ -492,6 +492,9 @@ func New(provider core.RoutableProvider, cfg *Config) *Server {
 
 	// Admin dashboard UI routes (behind ADMIN_UI_ENABLED flag)
 	if cfg != nil && cfg.AdminUIEnabled && cfg.DashboardHandler != nil {
+		e.GET("/", func(c *echo.Context) error {
+			return c.Redirect(http.StatusFound, config.JoinBasePath(basePath, "/admin/dashboard"))
+		})
 		e.GET("/admin/dashboard", cfg.DashboardHandler.Index)
 		e.GET("/admin/dashboard/*", cfg.DashboardHandler.Index)
 		e.GET("/admin/static/*", cfg.DashboardHandler.Static)

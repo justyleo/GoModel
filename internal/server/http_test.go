@@ -802,6 +802,40 @@ func TestAdminUI_Enabled(t *testing.T) {
 	}
 }
 
+func TestAdminUI_RootRedirect(t *testing.T) {
+	tests := []struct {
+		name         string
+		basePath     string
+		requestPath  string
+		wantLocation string
+	}{
+		{name: "root base path", requestPath: "/", wantLocation: "/admin/dashboard"},
+		{name: "configured base path", basePath: "/g", requestPath: "/g/", wantLocation: "/g/admin/dashboard"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := New(&mockProvider{}, &Config{
+				BasePath:         tt.basePath,
+				MasterKey:        "test-secret-key",
+				AdminUIEnabled:   true,
+				DashboardHandler: newDashboardHandler(t),
+			})
+
+			req := httptest.NewRequest(http.MethodGet, tt.requestPath, nil)
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusFound {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusFound)
+			}
+			if got := rec.Header().Get("Location"); got != tt.wantLocation {
+				t.Fatalf("Location = %q, want %q", got, tt.wantLocation)
+			}
+		})
+	}
+}
+
 func TestAdminUI_Disabled(t *testing.T) {
 	mock := &mockProvider{}
 	srv := New(mock, &Config{
