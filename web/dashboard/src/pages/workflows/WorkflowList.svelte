@@ -1,6 +1,7 @@
 <script>
+  import * as m from "$lib/paraglide/messages.js";
   // Active workflow card grid with loading/empty states.
-  import Spinner from "$lib/components/atoms/Spinner.svelte";
+  import LoadingState from "$lib/components/molecules/LoadingState.svelte";
   import { auth } from "$lib/stores/auth.svelte.js";
   import { workflowsStore as wf } from "./workflows.svelte.js";
   import WorkflowCard from "./WorkflowCard.svelte";
@@ -8,10 +9,7 @@
 
 <section class="workflows-list">
   {#if wf.loading && !auth.authError}
-    <p class="empty-state workflow-list-loading">
-      <Spinner size={16} label="Loading workflows" />
-      Loading workflows...
-    </p>
+    <LoadingState label={m.workflows_loading()} />
   {/if}
 
   {#if wf.filteredWorkflows.length > 0}
@@ -23,21 +21,14 @@
   {/if}
 
   {#if wf.workflows.length === 0 && !wf.loading && !auth.authError && wf.available}
-    <p class="empty-state">No active workflows found.</p>
+    <p class="empty-state">{m.workflows_empty()}</p>
   {/if}
   {#if wf.workflows.length > 0 && wf.filteredWorkflows.length === 0 && !wf.loading}
-    <p class="empty-state">No workflows match your filter.</p>
+    <p class="empty-state">{m.workflows_no_match()}</p>
   {/if}
 </section>
 
 <style>
-  /* Loading affordance. */
-  .workflow-list-loading {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-  }
 .workflows-list {
   min-width: 0;
 }

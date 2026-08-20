@@ -1,10 +1,13 @@
 <script>
-  // Rate limit rule rows (scope badge, window chips, source, actions) —
-  // shares the budget-row look, like the Budgets page list.
+  import * as m from "$lib/paraglide/messages.js";
+  // Rate limit rule rows (window chips, source, actions) — shares the
+  // budget-row look, like the Budgets page list. Scope lives in the page's
+  // group header now, so this component no longer renders a per-row scope
+  // badge.
   import Icon from "$lib/components/atoms/Icon.svelte";
   import TableActionButton from "$lib/components/atoms/TableActionButton.svelte";
   import { rateLimits } from "./rateLimits.svelte.js";
-  import { Activity, Box, Pencil, RotateCcw, Server, Timer, Trash2 } from "lucide";
+  import { Activity, Pencil, RotateCcw, Timer, Trash2 } from "lucide";
 
   // rules: the filtered rule list to render (filtering stays on the page).
   let { rules } = $props();
@@ -24,18 +27,12 @@
                 {rateLimits.rateLimitSubject(item)}
               </code>
               <div class="budget-row-period">
-                {#if rateLimits.rateLimitScope(item) !== "user_path"}
+                {#if item.per_child}
                   <span
                     class="budget-period-label"
-                    title={"Rule scope: " + rateLimits.rateLimitScopeLabel(item)}
+                    title={m.rate_limits_per_child_title()}
                   >
-                    <Icon
-                      icon={rateLimits.rateLimitScope(item) === "provider"
-                        ? Server
-                        : Box}
-                      class="budget-period-icon"
-                    />
-                    <span>{rateLimits.rateLimitScopeLabel(item)}</span>
+                    <span>{m.rate_limits_per_child_badge()}</span>
                   </span>
                 {/if}
                 <span class="budget-period-label">
@@ -53,8 +50,8 @@
                   <span
                     class="budget-source"
                     title={rateLimits.rateLimitIsReadOnly(item)
-                      ? "Declared in configuration; read-only in the dashboard"
-                      : "Managed via dashboard or admin API"}
+                      ? m.rate_limits_config_read_only()
+                      : m.rate_limits_managed()}
                   >
                     {rateLimits.rateLimitSourceLabel(item)}
                   </span>
@@ -62,16 +59,18 @@
                 <div class="budget-row-actions">
                   {#if !rateLimits.rateLimitIsReadOnly(item)}
                     <TableActionButton
-                      label="Edit rate limit"
+                      label={m.rate_limits_edit_action()}
                       class="budget-action-btn"
                       onclick={() => rateLimits.openRateLimitForm(item)}
                     >
                       <Icon icon={Pencil} class="budget-action-icon" />
-                      <span class="budget-action-label">Edit</span>
+                      <span class="budget-action-label">{m.rate_limits_edit()}</span>
                     </TableActionButton>
                   {/if}
                   <TableActionButton
-                    label={rateLimits.rateLimitResettingKey === rateLimits.rateLimitKey(item) ? "Resetting counters" : "Reset counters"}
+                    label={rateLimits.rateLimitResettingKey === rateLimits.rateLimitKey(item)
+                      ? m.rate_limits_resetting_counters()
+                      : m.rate_limits_reset_counters()}
                     class="budget-action-btn budget-action-btn-warning"
                     onclick={() => rateLimits.resetRateLimit(item)}
                     disabled={rateLimits.rateLimitResettingKey === rateLimits.rateLimitKey(item)}
@@ -80,13 +79,15 @@
                     <span class="budget-action-label">
                       {rateLimits.rateLimitResettingKey ===
                       rateLimits.rateLimitKey(item)
-                        ? "Resetting"
-                        : "Reset"}
+                        ? m.rate_limits_resetting()
+                        : m.rate_limits_reset()}
                     </span>
                   </TableActionButton>
                   {#if !rateLimits.rateLimitIsReadOnly(item)}
                     <TableActionButton
-                      label={rateLimits.rateLimitDeletingKey === rateLimits.rateLimitKey(item) ? "Deleting rate limit" : "Delete rate limit"}
+                      label={rateLimits.rateLimitDeletingKey === rateLimits.rateLimitKey(item)
+                        ? m.rate_limits_deleting_action()
+                        : m.rate_limits_delete_action()}
                       class="table-action-btn-danger budget-action-btn"
                       onclick={() => rateLimits.deleteRateLimit(item)}
                       disabled={rateLimits.rateLimitDeletingKey === rateLimits.rateLimitKey(item)}
@@ -95,8 +96,8 @@
                       <span class="budget-action-label">
                         {rateLimits.rateLimitDeletingKey ===
                         rateLimits.rateLimitKey(item)
-                          ? "Deleting"
-                          : "Delete"}
+                          ? m.rate_limits_deleting()
+                          : m.rate_limits_delete()}
                       </span>
                     </TableActionButton>
                   {/if}
@@ -104,164 +105,170 @@
               </div>
             </div>
             <div class="budget-bars">
-              {#if rateLimits.rateLimitIsConcurrent(item)}
-                <div class="budget-bar-line">
-                  <div class="budget-bar-label">
-                    <span>In-flight</span>
-                    <span class="budget-bar-percent">
-                      {rateLimits.rateLimitUsagePercent(
+              {#if item.per_child}
+                <div class="per-child-summary">
+                  {m.rate_limits_per_child_before_subject()}<code
+                    >{rateLimits.rateLimitSubject(item)}</code
+                  >{m.rate_limits_per_child_before_usage()}<code>/v1/usage</code
+                  >{m.rate_limits_per_child_after_usage()}
+                </div>
+              {:else}
+                {#if rateLimits.rateLimitIsConcurrent(item)}
+                  <div class="budget-bar-line">
+                    <div class="budget-bar-label">
+                      <span>{m.rate_limits_in_flight()}</span>
+                      <span class="budget-bar-percent">
+                        {rateLimits.rateLimitUsagePercent(
+                          item.in_flight,
+                          item.max_requests,
+                        ) + "%"}
+                      </span>
+                    </div>
+                    <div
+                      class="budget-bar-track"
+                      role="progressbar"
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      aria-valuenow={rateLimits.rateLimitUsagePercent(
                         item.in_flight,
                         item.max_requests,
-                      ) + "%"}
-                    </span>
-                  </div>
-                  <div
-                    class="budget-bar-track"
-                    role="progressbar"
-                    aria-valuemin="0"
-                    aria-valuemax="100"
-                    aria-valuenow={rateLimits.rateLimitUsagePercent(
-                      item.in_flight,
-                      item.max_requests,
-                    )}
-                    aria-label={"In-flight requests: " +
-                      rateLimits.formatRateLimitNumber(item.in_flight) +
-                      " of " +
-                      rateLimits.formatRateLimitNumber(item.max_requests)}
-                    style={"--budget-progress: " +
-                      rateLimits.rateLimitUsagePercent(
-                        item.in_flight,
-                        item.max_requests,
-                      ) +
-                      "%"}
-                  >
-                    <div
-                      class="budget-bar-fill budget-bar-fill-usage"
-                      class:budget-bar-fill-danger={rateLimits.rateLimitUsagePercent(
-                        item.in_flight,
-                        item.max_requests,
-                      ) >= 100}
-                      style="width: var(--budget-progress)"
-                    ></div>
-                    <span class="budget-bar-text-row">
-                      <span class="budget-bar-text budget-bar-text-center">
-                        {rateLimits.formatRateLimitNumber(item.in_flight) +
-                          " of " +
-                          rateLimits.formatRateLimitNumber(item.max_requests) +
-                          " in flight"}
+                      )}
+                      aria-label={m.rate_limits_in_flight_progress({
+                        used: rateLimits.formatRateLimitNumber(item.in_flight),
+                        limit: rateLimits.formatRateLimitNumber(item.max_requests),
+                      })}
+                      style={"--budget-progress: " +
+                        rateLimits.rateLimitUsagePercent(
+                          item.in_flight,
+                          item.max_requests,
+                        ) +
+                        "%"}
+                    >
+                      <div
+                        class="budget-bar-fill budget-bar-fill-usage"
+                        class:budget-bar-fill-danger={rateLimits.rateLimitUsagePercent(
+                          item.in_flight,
+                          item.max_requests,
+                        ) >= 100}
+                        style="width: var(--budget-progress)"
+                      ></div>
+                      <span class="budget-bar-text-row">
+                        <span class="budget-bar-text budget-bar-text-center">
+                          {m.rate_limits_in_flight_progress({
+                            used: rateLimits.formatRateLimitNumber(item.in_flight),
+                            limit: rateLimits.formatRateLimitNumber(item.max_requests),
+                          })}
+                        </span>
                       </span>
-                    </span>
+                    </div>
                   </div>
-                </div>
-              {/if}
-              {#if !rateLimits.rateLimitIsConcurrent(item) && item.max_requests}
-                <div class="budget-bar-line">
-                  <div class="budget-bar-label">
-                    <span>Requests</span>
-                    <span class="budget-bar-percent">
-                      {rateLimits.rateLimitUsagePercent(
+                {/if}
+                {#if !rateLimits.rateLimitIsConcurrent(item) && item.max_requests}
+                  <div class="budget-bar-line">
+                    <div class="budget-bar-label">
+                      <span>{m.rate_limits_requests()}</span>
+                      <span class="budget-bar-percent">
+                        {rateLimits.rateLimitUsagePercent(
+                          item.requests_used,
+                          item.max_requests,
+                        ) + "%"}
+                      </span>
+                    </div>
+                    <div
+                      class="budget-bar-track"
+                      role="progressbar"
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      aria-valuenow={rateLimits.rateLimitUsagePercent(
                         item.requests_used,
                         item.max_requests,
-                      ) + "%"}
-                    </span>
+                      )}
+                      aria-label={m.rate_limits_requests_progress({
+                        used: rateLimits.formatRateLimitNumber(item.requests_used),
+                        limit: rateLimits.formatRateLimitNumber(item.max_requests),
+                      })}
+                      style={"--budget-progress: " +
+                        rateLimits.rateLimitUsagePercent(
+                          item.requests_used,
+                          item.max_requests,
+                        ) +
+                        "%"}
+                    >
+                      <div
+                        class="budget-bar-fill budget-bar-fill-usage"
+                        class:budget-bar-fill-danger={rateLimits.rateLimitUsagePercent(
+                          item.requests_used,
+                          item.max_requests,
+                        ) >= 100}
+                        style="width: var(--budget-progress)"
+                      ></div>
+                      <span class="budget-bar-text-row">
+                        <span class="budget-bar-text budget-bar-text-center">
+                          {m.rate_limits_requests_progress({
+                            used: rateLimits.formatRateLimitNumber(item.requests_used),
+                            limit: rateLimits.formatRateLimitNumber(item.max_requests),
+                          })}
+                        </span>
+                        <span class="budget-bar-text budget-bar-text-end">
+                          {m.rate_limits_left({ count: rateLimits.formatRateLimitNumber(item.requests_remaining) })}
+                        </span>
+                      </span>
+                    </div>
                   </div>
-                  <div
-                    class="budget-bar-track"
-                    role="progressbar"
-                    aria-valuemin="0"
-                    aria-valuemax="100"
-                    aria-valuenow={rateLimits.rateLimitUsagePercent(
-                      item.requests_used,
-                      item.max_requests,
-                    )}
-                    aria-label={"Requests used: " +
-                      rateLimits.formatRateLimitNumber(item.requests_used) +
-                      " of " +
-                      rateLimits.formatRateLimitNumber(item.max_requests)}
-                    style={"--budget-progress: " +
-                      rateLimits.rateLimitUsagePercent(
-                        item.requests_used,
-                        item.max_requests,
-                      ) +
-                      "%"}
-                  >
+                {/if}
+                {#if !rateLimits.rateLimitIsConcurrent(item) && item.max_tokens}
+                  <div class="budget-bar-line">
+                    <div class="budget-bar-label">
+                      <span>{m.rate_limits_tokens()}</span>
+                      <span class="budget-bar-percent">
+                        {rateLimits.rateLimitUsagePercent(
+                          item.tokens_used,
+                          item.max_tokens,
+                        ) + "%"}
+                      </span>
+                    </div>
                     <div
-                      class="budget-bar-fill budget-bar-fill-usage"
-                      class:budget-bar-fill-danger={rateLimits.rateLimitUsagePercent(
-                        item.requests_used,
-                        item.max_requests,
-                      ) >= 100}
-                      style="width: var(--budget-progress)"
-                    ></div>
-                    <span class="budget-bar-text-row">
-                      <span class="budget-bar-text budget-bar-text-center">
-                        {rateLimits.formatRateLimitNumber(item.requests_used) +
-                          " of " +
-                          rateLimits.formatRateLimitNumber(item.max_requests) +
-                          " requests"}
-                      </span>
-                      <span class="budget-bar-text budget-bar-text-end">
-                        {rateLimits.formatRateLimitNumber(
-                          item.requests_remaining,
-                        ) + " left"}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-              {/if}
-              {#if !rateLimits.rateLimitIsConcurrent(item) && item.max_tokens}
-                <div class="budget-bar-line">
-                  <div class="budget-bar-label">
-                    <span>Tokens</span>
-                    <span class="budget-bar-percent">
-                      {rateLimits.rateLimitUsagePercent(
+                      class="budget-bar-track"
+                      role="progressbar"
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      aria-valuenow={rateLimits.rateLimitUsagePercent(
                         item.tokens_used,
                         item.max_tokens,
-                      ) + "%"}
-                    </span>
-                  </div>
-                  <div
-                    class="budget-bar-track"
-                    role="progressbar"
-                    aria-valuemin="0"
-                    aria-valuemax="100"
-                    aria-valuenow={rateLimits.rateLimitUsagePercent(
-                      item.tokens_used,
-                      item.max_tokens,
-                    )}
-                    aria-label={"Tokens used: " +
-                      rateLimits.formatRateLimitNumber(item.tokens_used) +
-                      " of " +
-                      rateLimits.formatRateLimitNumber(item.max_tokens)}
-                    style={"--budget-progress: " +
-                      rateLimits.rateLimitUsagePercent(
-                        item.tokens_used,
-                        item.max_tokens,
-                      ) +
-                      "%"}
-                  >
-                    <div
-                      class="budget-bar-fill budget-bar-fill-usage"
-                      class:budget-bar-fill-danger={rateLimits.rateLimitUsagePercent(
-                        item.tokens_used,
-                        item.max_tokens,
-                      ) >= 100}
-                      style="width: var(--budget-progress)"
-                    ></div>
-                    <span class="budget-bar-text-row">
-                      <span class="budget-bar-text budget-bar-text-center">
-                        {rateLimits.formatRateLimitNumber(item.tokens_used) +
-                          " of " +
-                          rateLimits.formatRateLimitNumber(item.max_tokens) +
-                          " tokens"}
+                      )}
+                      aria-label={m.rate_limits_tokens_progress({
+                        used: rateLimits.formatRateLimitNumber(item.tokens_used),
+                        limit: rateLimits.formatRateLimitNumber(item.max_tokens),
+                      })}
+                      style={"--budget-progress: " +
+                        rateLimits.rateLimitUsagePercent(
+                          item.tokens_used,
+                          item.max_tokens,
+                        ) +
+                        "%"}
+                    >
+                      <div
+                        class="budget-bar-fill budget-bar-fill-usage"
+                        class:budget-bar-fill-danger={rateLimits.rateLimitUsagePercent(
+                          item.tokens_used,
+                          item.max_tokens,
+                        ) >= 100}
+                        style="width: var(--budget-progress)"
+                      ></div>
+                      <span class="budget-bar-text-row">
+                        <span class="budget-bar-text budget-bar-text-center">
+                          {m.rate_limits_tokens_progress({
+                            used: rateLimits.formatRateLimitNumber(item.tokens_used),
+                            limit: rateLimits.formatRateLimitNumber(item.max_tokens),
+                          })}
+                        </span>
+                        <span class="budget-bar-text budget-bar-text-end">
+                          {m.rate_limits_left({ count: rateLimits.formatRateLimitNumber(item.tokens_remaining) })}
+                        </span>
                       </span>
-                      <span class="budget-bar-text budget-bar-text-end">
-                        {rateLimits.formatRateLimitNumber(item.tokens_remaining) +
-                          " left"}
-                      </span>
-                    </span>
+                    </div>
                   </div>
-                </div>
+                {/if}
               {/if}
             </div>
           </div>

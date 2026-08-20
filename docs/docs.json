@@ -23,13 +23,15 @@
         "url": "full"
     },
     "seo": {
+        "indexing": "navigable",
         "metatags": {
-            "canonical": "https://gomodel.enterpilot.io/docs",
-            "google-site-verification": "EhaMJtqC22YnPJetcCW5SCi3fdJF2BOai2WHjae8ymY"
+            "generator": "GoModel",
+            "google-site-verification": "EhaMJtqC22YnPJetcCW5SCi3fdJF2BOai2WHjae8ymY",
+            "robots": "index, follow, max-image-preview:large"
         },
         "organization": {
             "id": "https://enterpilot.io/#organization",
-            "name": "Enterpilot",
+            "name": "enterpilot, Inc.",
             "legalName": "enterpilot, Inc.",
             "url": "https://enterpilot.io",
             "logo": "https://gomodel.enterpilot.io/docs/logo.svg",
@@ -112,6 +114,7 @@
                         "pages": [
                             "advanced/configuration",
                             "advanced/config-yaml",
+                            "advanced/model-metadata",
                             "advanced/cli",
                             "advanced/api-endpoints",
                             "advanced/resilience",
@@ -174,9 +177,11 @@
                     "providers/opencode-go",
                     "providers/sglang",
                     "providers/vllm",
+                    "providers/llamacpp",
                     "providers/llmd",
                     "providers/multiple-ollama",
                     "providers/kimicode",
+                    "providers/hetzner",
                     {
                         "group": "Cloud Platforms",
                         "icon": "cloud",

@@ -102,6 +102,7 @@ func buildDefaultConfig() *Config {
 				"zai",
 				"sglang",
 				"vllm",
+				"llamacpp",
 				"llmd",
 				"deepseek",
 			},
@@ -154,7 +155,8 @@ func buildDefaultConfig() *Config {
 			Enabled: true,
 		},
 		RateLimits: RateLimitsConfig{
-			Enabled: true,
+			Enabled:       true,
+			FlushInterval: 1,
 		},
 		Metrics: MetricsConfig{
 			Endpoint: "/metrics",

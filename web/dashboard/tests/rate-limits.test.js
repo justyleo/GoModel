@@ -6,6 +6,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { overwriteGetLocale } from "../src/lib/paraglide/runtime.js";
 
 import {
   defaultRateLimitForm,
@@ -22,7 +23,9 @@ import {
   rateLimitUsagePercent,
   filteredRateLimits,
   normalizeRateLimitListPayload,
+  groupRateLimits,
   rateLimitNormalizedIdentity,
+  pickRateLimitActiveScope,
   rateLimitIdentityMoved,
   rateLimitFormPayload,
   rateLimitInspectorSections,
@@ -33,7 +36,18 @@ import {
   rateLimitGaugeClassForProvider,
   rateLimitGaugeTitle,
   rateLimitInspectorSummary,
+  formatRateLimitNumber,
 } from "../src/pages/rate-limits/rateLimitsLogic.js";
+
+test("rate-limit numbers follow the selected locale", () => {
+  overwriteGetLocale(() => "pl");
+  try {
+    assert.equal(formatRateLimitNumber(1234567), "1 234 567");
+    assert.equal(formatRateLimitNumber("invalid"), "0");
+  } finally {
+    overwriteGetLocale(() => "en");
+  }
+});
 
 test("period helpers map names and seconds both ways", () => {
   assert.equal(rateLimitPeriodSeconds("minute"), 60);
@@ -87,6 +101,7 @@ test("rateLimitFormPayload validates and builds the upsert payload", () => {
   assert.deepEqual(payload, {
     scope: "user_path",
     subject: "/team/alpha",
+    per_child: false,
     limit_key: { period_seconds: 60 },
     max_requests: 100,
     max_tokens: 5000,
@@ -190,6 +205,7 @@ test("rateLimitFormPayload handles provider and model scopes", () => {
   assert.equal(provider.error, undefined);
   assert.equal(provider.payload.scope, "provider");
   assert.equal(provider.payload.subject, "openai");
+  assert.equal(provider.payload.per_child, false);
 
   // A provider or model rule cannot be saved without its subject.
   assert.match(
@@ -218,12 +234,25 @@ test("rateLimitFormPayload handles provider and model scopes", () => {
   assert.equal(model.payload.max_tokens, 100000);
 });
 
+test("rateLimitFormPayload enables independent child counters for user paths", () => {
+  const result = rateLimitFormPayload({
+    ...defaultRateLimitForm(),
+    subject: "/users",
+    max_requests: "100",
+    per_child: true,
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.payload.per_child, true);
+});
+
 test("syncRateLimitScope resets the subject per scope", () => {
   const form = defaultRateLimitForm();
 
+  form.per_child = true;
   form.scope = "provider";
   syncRateLimitScope(form);
   assert.equal(form.subject, "");
+  assert.equal(form.per_child, false);
   assert.equal(rateLimitSubjectFieldLabel(form), "Provider Name");
   assert.equal(rateLimitSubjectPlaceholder(form), "openai");
 
@@ -233,6 +262,94 @@ test("syncRateLimitScope resets the subject per scope", () => {
   assert.equal(rateLimitSubjectFieldLabel(form), "User Path");
 });
 
+test("groupRateLimits buckets every scope and nests providers by subject", () => {
+  const rules = [
+    {
+      scope: "user_path",
+      subject: "/team",
+      user_path: "/team",
+      period_seconds: 60,
+    },
+    {
+      scope: "provider",
+      subject: "openai",
+      period_seconds: 60,
+    },
+    {
+      scope: "model",
+      subject: "openai/gpt-4o",
+      period_seconds: 60,
+    },
+    {
+      scope: "provider",
+      subject: "anthropic",
+      period_seconds: 0,
+    },
+    {
+      scope: "user_path",
+      subject: "/",
+      user_path: "/",
+      period_seconds: 86400,
+    },
+    {
+      scope: "model",
+      subject: "openai/gpt-4o-mini",
+      period_seconds: 3600,
+    },
+  ];
+
+  const groups = groupRateLimits(rules);
+  assert.deepEqual(
+    groups.map((group) => group.scope),
+    ["user_path", "provider", "model"],
+  );
+  assert.deepEqual(
+    groups.map((group) => group.count),
+    [2, 2, 2],
+  );
+
+  // user_path stays flat and subject-sorted.
+  assert.deepEqual(
+    groups[0].rows.map((item) => item.subject),
+    ["/", "/team"],
+  );
+  assert.equal(groups[0].subGroups, null);
+
+  // Provider scope is sub-grouped per provider name (alphabetical).
+  assert.deepEqual(
+    groups[1].subGroups.map((sub) => sub.subject),
+    ["anthropic", "openai"],
+  );
+  assert.deepEqual(
+    groups[1].subGroups.map((sub) => sub.rows.length),
+    [1, 1],
+  );
+
+  // model stays flat and subject-sorted.
+  assert.deepEqual(
+    groups[2].rows.map((item) => item.subject),
+    ["openai/gpt-4o", "openai/gpt-4o-mini"],
+  );
+});
+
+test("groupRateLimits keeps every scope header even when empty", () => {
+  const groups = groupRateLimits([]);
+  assert.equal(groups.length, 3);
+  assert.deepEqual(
+    groups.map((group) => group.scope),
+    ["user_path", "provider", "model"],
+  );
+  assert.deepEqual(
+    groups.map((group) => group.count),
+    [0, 0, 0],
+  );
+  assert.equal(groups[1].subGroups.length, 0);
+
+  const withNull = groupRateLimits(null);
+  assert.equal(withNull.length, 3);
+  assert.equal(withNull[0].rows.length, 0);
+});
+
 test("scope meta falls back to user_path for unknown scopes", () => {
   assert.equal(rateLimitScopeMeta("bogus").fieldLabel, "User Path");
   assert.equal(rateLimitScopeMeta("model").chip, "model");
@@ -240,11 +357,39 @@ test("scope meta falls back to user_path for unknown scopes", () => {
 
 test("filteredRateLimits sorts by scope, subject, period and filters", () => {
   const rules = [
-    { scope: "user_path", subject: "/team", user_path: "/team", period_seconds: 86400, period_label: "day" },
-    { scope: "model", subject: "openai/gpt-4o", period_seconds: 60, period_label: "minute" },
-    { scope: "user_path", subject: "/alpha", user_path: "/alpha", period_seconds: 60, period_label: "minute" },
-    { scope: "provider", subject: "openai", period_seconds: 0, period_label: "concurrent" },
-    { scope: "user_path", subject: "/team", user_path: "/team", period_seconds: 0, period_label: "concurrent" },
+    {
+      scope: "user_path",
+      subject: "/team",
+      user_path: "/team",
+      period_seconds: 86400,
+      period_label: "day",
+    },
+    {
+      scope: "model",
+      subject: "openai/gpt-4o",
+      period_seconds: 60,
+      period_label: "minute",
+    },
+    {
+      scope: "user_path",
+      subject: "/alpha",
+      user_path: "/alpha",
+      period_seconds: 60,
+      period_label: "minute",
+    },
+    {
+      scope: "provider",
+      subject: "openai",
+      period_seconds: 0,
+      period_label: "concurrent",
+    },
+    {
+      scope: "user_path",
+      subject: "/team",
+      user_path: "/team",
+      period_seconds: 0,
+      period_label: "concurrent",
+    },
   ];
   const sorted = filteredRateLimits(rules, "");
   assert.deepEqual(
@@ -291,6 +436,38 @@ test("config-sourced rules are read-only", () => {
   assert.equal(rateLimitSourceLabel({}), "manual");
 });
 
+test("pickRateLimitActiveScope keeps the current scope when it has rules", () => {
+  const rules = [
+    { scope: "user_path", subject: "/", period_seconds: 60 },
+    { scope: "provider", subject: "openai", period_seconds: 60 },
+  ];
+  assert.equal(pickRateLimitActiveScope(rules, "user_path"), "user_path");
+  assert.equal(pickRateLimitActiveScope(rules, "provider"), "provider");
+});
+
+test("pickRateLimitActiveScope switches to a populated scope when the current is empty", () => {
+  const rules = [
+    { scope: "provider", subject: "openai", period_seconds: 60 },
+    { scope: "model", subject: "openai/gpt-4o", period_seconds: 60 },
+  ];
+  assert.equal(pickRateLimitActiveScope(rules, "user_path"), "provider");
+  // No user_path rules: initial load lands on provider, not on an empty tab.
+  assert.equal(pickRateLimitActiveScope(rules, "provider"), "provider");
+  assert.equal(pickRateLimitActiveScope(rules, "model"), "model");
+});
+
+test("pickRateLimitActiveScope falls back in canonical order", () => {
+  const rules = [{ scope: "model", subject: "openai/gpt-4o", period_seconds: 60 }];
+  assert.equal(pickRateLimitActiveScope(rules, "user_path"), "model");
+  assert.equal(pickRateLimitActiveScope(rules, "provider"), "model");
+});
+
+test("pickRateLimitActiveScope keeps the current scope when the list is empty", () => {
+  assert.equal(pickRateLimitActiveScope([], "provider"), "provider");
+  assert.equal(pickRateLimitActiveScope(null, "model"), "model");
+  assert.equal(pickRateLimitActiveScope([], "bogus"), "user_path");
+});
+
 test("rateLimitNormalizedIdentity mirrors server normalization per scope", () => {
   assert.equal(
     rateLimitNormalizedIdentity("provider", " OpenAI ", 60),
@@ -311,19 +488,29 @@ test("rateLimitNormalizedIdentity mirrors server normalization per scope", () =>
 });
 
 test("rateLimitIdentityMoved detects real moves but not respellings", () => {
-  const original = { scope: "model", subject: "openai/gpt-4o", period_seconds: 60 };
+  const original = {
+    scope: "model",
+    subject: "openai/gpt-4o",
+    period_seconds: 60,
+  };
   const payload = (subject, seconds) => ({
     scope: "model",
     subject,
     limit_key: { period_seconds: seconds },
   });
 
-  assert.equal(rateLimitIdentityMoved(original, payload("OpenAI/GPT-4o", 60)), false);
+  assert.equal(
+    rateLimitIdentityMoved(original, payload("OpenAI/GPT-4o", 60)),
+    false,
+  );
   assert.equal(
     rateLimitIdentityMoved(original, payload("openai/gpt-4o-mini", 60)),
     true,
   );
-  assert.equal(rateLimitIdentityMoved(original, payload("openai/gpt-4o", 3600)), true);
+  assert.equal(
+    rateLimitIdentityMoved(original, payload("openai/gpt-4o", 3600)),
+    true,
+  );
 
   assert.equal(rateLimitIdentityMoved(null, payload("anything", 60)), false);
 });
@@ -336,7 +523,12 @@ test("inspector sections group model, provider, and global rules", () => {
     { scope: "provider", subject: "openai", period_seconds: 0 },
     { scope: "provider", subject: "anthropic", period_seconds: 60 },
     { scope: "user_path", subject: "/", user_path: "/", period_seconds: 60 },
-    { scope: "user_path", subject: "/team", user_path: "/team", period_seconds: 60 },
+    {
+      scope: "user_path",
+      subject: "/team",
+      user_path: "/team",
+      period_seconds: 60,
+    },
   ];
 
   const sections = rateLimitInspectorSections(
@@ -462,7 +654,15 @@ test("gauge indicator distinguishes direct, inherited, and no limits", () => {
 
 test("inspector summary reports in-flight or per-cap usage", () => {
   assert.equal(
-    rateLimitInspectorSummary({ period_seconds: 0, in_flight: 3, max_requests: 4 }),
+    rateLimitInspectorSummary({ per_child: true }),
+    "Independent counters per direct child",
+  );
+  assert.equal(
+    rateLimitInspectorSummary({
+      period_seconds: 0,
+      in_flight: 3,
+      max_requests: 4,
+    }),
     "3 of 4 in flight",
   );
   assert.equal(

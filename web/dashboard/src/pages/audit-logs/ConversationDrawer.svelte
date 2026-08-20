@@ -11,8 +11,10 @@
   import { tick } from "svelte";
   import { cubicOut } from "svelte/easing";
   import { fly, slide } from "svelte/transition";
+  import * as m from "$lib/paraglide/messages.js";
   import ChatMessage from "./ChatMessage.svelte";
   import { conversationDrawer } from "./conversationDrawer.svelte.js";
+  import { conversationRequestStepID } from "./conversation-helpers.js";
   import {
     DEFAULT_CONVERSATION_PANEL_WIDTH,
     clampConversationPanelWidth,
@@ -34,6 +36,14 @@
   let returningFromFullscreen = $state(false);
   let showPromptCache = $state(readStored(promptCacheFillStorageKey, "true") !== "false");
   let resizePointerID = null;
+
+  function requestStepLabel(step) {
+    if (!step || step.seq === 0) return m.interaction_request_step_original();
+    if (step.isFinal) {
+      return m.interaction_request_step_final({ rewriter: step.rewriter });
+    }
+    return m.interaction_request_step_after({ rewriter: step.rewriter });
+  }
 
   function interactionsTransition(node, { fullscreen: isFullscreen, revealWithoutSlide = false }) {
     const duration = motionDuration(180);
@@ -229,7 +239,7 @@
   <div
     class="conversation-resize-handle"
     role="separator"
-    aria-label="Resize interactions panel"
+    aria-label={m.interaction_resize_label()}
     aria-orientation="vertical"
     aria-controls="dashboard-content interactions-drawer-content"
     aria-valuemin={panelMin}
@@ -244,17 +254,18 @@
     onkeydown={resizeWithKeyboard}
   ></div>
   <div class="conversation-drawer-header">
+    <div class="conversation-drawer-header-row">
     <div class="conversation-drawer-title">
-      <h3 id="interactions-drawer-title">Interactions</h3>
+      <h3 id="interactions-drawer-title">{m.interaction_title()}</h3>
       <span
         class="conversation-follow-status"
         role="status"
         aria-label={drawer.conversationFollowLatest
-          ? "Following the latest interaction"
-          : "Viewing a historical interaction"}
+          ? m.interaction_following_latest()
+          : m.interaction_viewing_history()}
         title={drawer.conversationFollowLatest
-          ? "Following the latest interaction as new events arrive"
-          : "Viewing a historical interaction; live updates are not followed"}
+          ? m.interaction_following_latest_help()
+          : m.interaction_viewing_history_help()}
       >
         <span
           class="live-dot"
@@ -267,36 +278,85 @@
       <button
         type="button"
         class="table-action-btn table-icon-btn"
-        aria-label={renderedFullscreen ? "Exit fullscreen interactions" : "Show interactions fullscreen"}
-        title={renderedFullscreen ? "Exit fullscreen" : "Fullscreen"}
+        aria-label={renderedFullscreen
+          ? m.interaction_exit_fullscreen()
+          : m.interaction_show_fullscreen()}
+        title={renderedFullscreen
+          ? m.interaction_exit_fullscreen_short()
+          : m.interaction_fullscreen()}
         aria-pressed={renderedFullscreen}
         onclick={() => setFullscreen(!renderedFullscreen)}
       >
         <Icon icon={renderedFullscreen ? Minimize2 : Maximize2} class="table-icon-svg" />
       </button>
       <DialogCloseButton
-        label="Close interactions"
+        label={m.interaction_close()}
         onclick={() => drawer.closeConversation()}
         bind:el={drawer.conversationCloseBtnEl}
       />
     </div>
+    </div>
+    {#if drawer.conversationRequestSteps().length > 1}
+      <label
+        class="conversation-step-picker"
+        title={m.interaction_request_step_help()}
+      >
+        <span>{m.interaction_request_step()}</span>
+        <select
+          value={drawer.conversationRequestStep}
+          onchange={(event) => drawer.selectRequestStep(event.currentTarget.value)}
+        >
+          {#each drawer.conversationRequestSteps() as step (step.id)}
+            <option value={conversationRequestStepID(step)}>{requestStepLabel(step)}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
+    {#if drawer.conversationMessages.some((msg) =>
+      Number(msg.promptCacheRatio || 0) > 0
+    )}
+      <button
+        type="button"
+        class="conversation-cache-legend"
+        role="switch"
+        aria-checked={showPromptCache}
+        title={showPromptCache
+          ? m.interaction_hide_cache_fill()
+          : m.interaction_show_cache_fill()}
+        onclick={togglePromptCacheFill}
+      >
+        <span class="conversation-cache-switch" class:is-active={showPromptCache} aria-hidden="true">
+          <span class="conversation-cache-switch-thumb"></span>
+        </span>
+        <span
+          >{m.interaction_cache_legend()}
+          <span class="conversation-cache-estimate"
+            >{m.interaction_estimated()}</span
+          ></span
+        >
+      </button>
+    {/if}
   </div>
 
   <div id="interactions-drawer-content">
     {#if drawer.conversationMessages.length > 1}
-      <div class="conversation-message-navigation" role="group" aria-label="Navigate interaction messages">
+      <div
+        class="conversation-message-navigation"
+        role="group"
+        aria-label={m.interaction_navigation()}
+      >
         <button
           type="button"
-          aria-label="Previous message"
-          title="Previous message"
+          aria-label={m.interaction_previous_message()}
+          title={m.interaction_previous_message()}
           onclick={() => scrollToConversationMessage(-1)}
         >
           <Icon icon={ArrowUp} width="14" height="14" />
         </button>
         <button
           type="button"
-          aria-label="Next message"
-          title="Next message"
+          aria-label={m.interaction_next_message()}
+          title={m.interaction_next_message()}
           onclick={() => scrollToConversationMessage(1)}
         >
           <Icon icon={ArrowDown} width="14" height="14" />
@@ -307,30 +367,13 @@
       <div class="alert alert-warning">{drawer.conversationError}</div>
     {/if}
     {#if drawer.conversationLoading}
-      <p class="empty-state">Loading interactions...</p>
+      <p class="empty-state">{m.interaction_loading()}</p>
     {/if}
     {#if !drawer.conversationLoading && !drawer.followUpSending && !drawer.conversationError && drawer.conversationMessages.length === 0 && !drawer.conversationLiveWaiting()}
-      <p class="empty-state">No interaction data available for this entry.</p>
+      <p class="empty-state">{m.interaction_empty()}</p>
     {/if}
 
     {#if drawer.conversationMessages.length > 0}
-      {#if drawer.conversationMessages.some((msg) =>
-        Number(msg.promptCacheRatio || 0) > 0
-      )}
-        <button
-          type="button"
-          class="conversation-cache-legend"
-          role="switch"
-          aria-checked={showPromptCache}
-          title={(showPromptCache ? "Hide" : "Show") + " estimated provider prompt-cache fill"}
-          onclick={togglePromptCacheFill}
-        >
-          <span class="conversation-cache-switch" class:is-active={showPromptCache} aria-hidden="true">
-            <span class="conversation-cache-switch-thumb"></span>
-          </span>
-          <span>Blue fill shows cached prompt share <span class="conversation-cache-estimate">(estimated)</span></span>
-        </button>
-      {/if}
       <div class="conversation-thread" bind:this={drawer.conversationThreadEl}>
         {#each drawer.conversationMessages as msg (msg.uid)}
           <ChatMessage {msg} {showPromptCache} />
@@ -339,7 +382,7 @@
     {/if}
 
     {#if drawer.conversationTruncated}
-      <p class="conversation-truncated">Showing the newest part of this session and the selected log.</p>
+      <p class="conversation-truncated">{m.interaction_truncated()}</p>
     {/if}
 
     {#if drawer.conversationLiveWaiting()}
@@ -362,8 +405,8 @@
         <textarea
           id="conversation-follow-up"
           rows="2"
-          aria-label="Send a message"
-          placeholder="Continue this interaction…"
+          aria-label={m.interaction_send_label()}
+          placeholder={m.interaction_placeholder()}
           bind:value={drawer.followUpText}
           disabled={drawer.followUpSending || drawer.conversationLiveWaiting()}
         ></textarea>
@@ -373,7 +416,9 @@
         <div class="conversation-composer-actions">
           <span class="conversation-endpoint mono">{drawer.selectedConversationEntry()?.path || ""}</span>
           <button class="btn btn-primary" type="submit" disabled={!drawer.canSendFollowUp()}>
-            {drawer.followUpSending ? "Sending…" : "Send"}
+            {drawer.followUpSending
+              ? m.common_action_sending()
+              : m.common_action_send()}
           </button>
         </div>
       </form>
@@ -452,11 +497,17 @@
 
   .conversation-drawer-header {
     display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .conversation-drawer-header-row {
+    display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 14px 16px;
-    border-bottom: 1px solid var(--border);
   }
 
   .conversation-drawer-header-actions {
@@ -603,11 +654,39 @@
     font-size: 12px;
   }
 
+  .conversation-step-picker {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+
+  .conversation-step-picker span {
+    flex: 0 0 auto;
+  }
+
+  .conversation-step-picker select {
+    min-width: 0;
+    max-width: 100%;
+    padding: 3px 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 11px;
+    font-family: inherit;
+  }
+
+  .conversation-step-picker select:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 38%, transparent);
+    outline-offset: 1px;
+  }
+
   .conversation-cache-legend {
     display: flex;
     align-items: center;
     gap: 7px;
-    margin: 12px 16px 0;
     padding: 0;
     border: 0;
     background: transparent;

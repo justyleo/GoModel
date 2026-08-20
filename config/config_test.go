@@ -65,7 +65,7 @@ func clearAllConfigEnvVars(t *testing.T) {
 		"USAGE_PRICING_RECALCULATION_ENABLED",
 		"USAGE_BUFFER_SIZE", "USAGE_FLUSH_INTERVAL", "USAGE_RETENTION_DAYS",
 		"BUDGETS_ENABLED",
-		"RATE_LIMITS_ENABLED",
+		"RATE_LIMITS_ENABLED", "RATE_LIMITS_FLUSH_INTERVAL",
 		"DASHBOARD_LIVE_LOGS_ENABLED", "DASHBOARD_LIVE_LOGS_BUFFER_SIZE",
 		"DASHBOARD_LIVE_LOGS_REPLAY_LIMIT", "DASHBOARD_LIVE_LOGS_HEARTBEAT_SECONDS",
 		"GUARDRAILS_ENABLED", "ENABLE_GUARDRAILS_FOR_BATCH_PROCESSING",
@@ -126,7 +126,7 @@ func TestBuildDefaultConfig(t *testing.T) {
 	if !cfg.Server.AllowPassthroughV1Alias {
 		t.Error("expected Server.AllowPassthroughV1Alias=true")
 	}
-	if got, want := cfg.Server.EnabledPassthroughProviders, []string{"openai", "anthropic", "openrouter", "kilo", "zai", "sglang", "vllm", "llmd", "deepseek"}; !reflect.DeepEqual(got, want) {
+	if got, want := cfg.Server.EnabledPassthroughProviders, []string{"openai", "anthropic", "openrouter", "kilo", "zai", "sglang", "vllm", "llamacpp", "llmd", "deepseek"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("expected Server.EnabledPassthroughProviders=%v, got %v", want, got)
 	}
 	if cfg.Models.ConfiguredProviderModelsMode != ConfiguredProviderModelsModeMerge {
@@ -400,6 +400,49 @@ func TestLoadBudgetEnvJSONLimitsAreSorted(t *testing.T) {
 		want := []string{"daily", "monthly", "weekly"}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("period order = %v, want %v", got, want)
+		}
+	})
+}
+
+func TestLoadBudgetEnvJSONArraySupportsPerChild(t *testing.T) {
+	clearAllConfigEnvVars(t)
+
+	withTempDir(t, func(string) {
+		t.Setenv("SET_BUDGET_USERS", `[{"period":"daily","amount":10,"per_child":true}]`)
+		result, err := Load()
+		if err != nil {
+			t.Fatalf("Load() failed: %v", err)
+		}
+		entry := result.Config.Budgets.UserPaths[0]
+		if entry.Path != "/users" || len(entry.Limits) != 1 || !entry.Limits[0].PerChild {
+			t.Fatalf("budget env entry = %+v, want per-child /users", entry)
+		}
+	})
+}
+
+func TestLoadBudgetYAMLSupportsPerChild(t *testing.T) {
+	clearAllConfigEnvVars(t)
+
+	withTempDir(t, func(dir string) {
+		yamlConfig := `
+budgets:
+  user_paths:
+    - path: /customers
+      per_child: true
+      limits:
+        - period: daily
+          amount: 10
+`
+		if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(yamlConfig), 0644); err != nil {
+			t.Fatalf("write config.yaml: %v", err)
+		}
+		result, err := Load()
+		if err != nil {
+			t.Fatalf("Load() failed: %v", err)
+		}
+		entry := result.Config.Budgets.UserPaths[0]
+		if entry.Path != "/customers" || !entry.PerChild {
+			t.Fatalf("budget YAML entry = %+v, want per-child /customers", entry)
 		}
 	})
 }

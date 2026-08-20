@@ -163,6 +163,9 @@ func (s *translatedInferenceService) Messages(c *echo.Context) error {
 	}
 	attachPreparedWorkflow(c, ctx, workflow)
 
+	if s.canForwardMessagesNatively(workflow) {
+		return s.dispatchMessagesNative(c, prepared, workflow)
+	}
 	return handleWithCache(s, c, prepared, workflow, s.dispatchMessages)
 }
 
@@ -216,7 +219,8 @@ func (s *translatedInferenceService) dispatchMessages(c *echo.Context, req *core
 			result.Meta.FailoverModel,
 			result.Stream,
 			func(stream io.ReadCloser) io.ReadCloser {
-				return anthropicapi.NewStreamConverter(stream, model, anthropicapi.EstimateChatInputTokens(req))
+				converted := anthropicapi.NewStreamConverter(stream, model, anthropicapi.EstimateChatInputTokens(req))
+				return result.WrapDeliveryStream(ctx, converted)
 			},
 		)
 	}

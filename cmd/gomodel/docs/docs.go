@@ -257,7 +257,7 @@ const docTemplate = `{
         },
         "/admin/audit/sessions": {
             "get": {
-                "description": "Groups audit log entries by session id into threads and returns\none summary per thread — its latest entry, entry count, and time\nspan — ordered by latest activity. Entries without a session id\nappear as single-entry threads. Filters apply to entries before\ngrouping.",
+                "description": "Groups audit log entries by session id into threads and returns\none summary per thread — its latest matching entry and complete\nrequest count — ordered by latest activity. Entries without a session id\nappear as single-entry threads. Filters apply to entries before\ngrouping.",
                 "produces": [
                     "application/json"
                 ],
@@ -831,6 +831,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by request label (exact match)",
                         "name": "label",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by exact detected session ID",
+                        "name": "session_id",
                         "in": "query"
                     },
                     {
@@ -2292,6 +2298,12 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
+                        "description": "Filter by exact detected session ID",
+                        "name": "session_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Filter by tracked user path subtree",
                         "name": "user_path",
                         "in": "query"
@@ -2378,6 +2390,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by request label (exact match)",
                         "name": "label",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by exact detected session ID",
+                        "name": "session_id",
                         "in": "query"
                     },
                     {
@@ -2483,7 +2501,13 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Search across model, provider, request_id, provider_id",
+                        "description": "Filter by exact detected session ID",
+                        "name": "session_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search across model, provider, request_id, provider_id, session_id",
                         "name": "search",
                         "in": "query"
                     },
@@ -2571,6 +2595,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by request label (exact match)",
                         "name": "label",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by exact detected session ID",
+                        "name": "session_id",
                         "in": "query"
                     },
                     {
@@ -2678,6 +2708,105 @@ const docTemplate = `{
                 ]
             }
         },
+        "/admin/usage/sessions": {
+            "get": {
+                "description": "Returns a bounded page of request, token, and cost aggregates\nfor detected, user-path-scoped sessions. Requests and tokens\ninclude local-cache hits; costs represent provider spend only.\nUsage without a detected session is omitted.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Get usage breakdown by detected session",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Number of days (default 30)",
+                        "name": "days",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Start date (YYYY-MM-DD)",
+                        "name": "start_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End date (YYYY-MM-DD)",
+                        "name": "end_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by exact model name",
+                        "name": "model",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by provider name or provider type",
+                        "name": "provider",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by request label (exact match)",
+                        "name": "label",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by exact detected session ID",
+                        "name": "session_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by tracked user path subtree",
+                        "name": "user_path",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 50, max 200)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset for pagination",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/usage.SessionUsageResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/core.GatewayError"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/core.GatewayError"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ]
+            }
+        },
         "/admin/usage/summary": {
             "get": {
                 "produces": [
@@ -2722,6 +2851,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by request label (exact match)",
                         "name": "label",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by exact detected session ID",
+                        "name": "session_id",
                         "in": "query"
                     },
                     {
@@ -2854,6 +2989,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by request label (exact match)",
                         "name": "label",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by exact detected session ID",
+                        "name": "session_id",
                         "in": "query"
                     },
                     {
@@ -6843,6 +6984,9 @@ const docTemplate = `{
                 "MCP_ENABLED": {
                     "type": "string"
                 },
+                "PER_CHILD_QUOTAS_ENABLED": {
+                    "type": "string"
+                },
                 "RATE_LIMITS_ENABLED": {
                     "type": "string"
                 },
@@ -6856,6 +7000,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "USAGE_PRICING_RECALCULATION_ENABLED": {
+                    "type": "string"
+                },
+                "VIRTUAL_MODEL_STRATEGIES": {
+                    "description": "VirtualModelStrategies is the comma-separated list of load-balancing\nstrategies this deployment supports. \"adaptive\" appears only when a\nroute-selector extension is registered, so the dashboard never offers\na strategy that would silently fall back to round robin.",
                     "type": "string"
                 }
             }
@@ -6929,6 +7077,9 @@ const docTemplate = `{
                 "path": {
                     "type": "string"
                 },
+                "principal_id": {
+                    "type": "string"
+                },
                 "provider": {
                     "description": "canonical provider type used for routing and filters",
                     "type": "string"
@@ -6994,20 +7145,11 @@ const docTemplate = `{
         "admin.auditSessionResponse": {
             "type": "object",
             "properties": {
-                "count": {
-                    "type": "integer"
-                },
-                "first_timestamp": {
-                    "type": "string"
-                },
-                "last_timestamp": {
-                    "type": "string"
-                },
                 "latest": {
                     "$ref": "#/definitions/admin.auditLogEntryResponse"
                 },
-                "session_id": {
-                    "type": "string"
+                "request_count": {
+                    "type": "integer"
                 }
             }
         },
@@ -7065,11 +7207,17 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "effective_subject": {
+                    "type": "string"
+                },
                 "has_usage": {
                     "type": "boolean"
                 },
                 "last_reset_at": {
                     "type": "string"
+                },
+                "per_child": {
+                    "type": "boolean"
                 },
                 "period_end": {
                     "type": "string"
@@ -7391,6 +7539,9 @@ const docTemplate = `{
                 "service_account_json_base64": {
                     "type": "string"
                 },
+                "session_sticky_keys": {
+                    "type": "boolean"
+                },
                 "type": {
                     "type": "string"
                 },
@@ -7436,6 +7587,9 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "effective_subject": {
+                    "type": "string"
+                },
                 "in_flight": {
                     "type": "integer"
                 },
@@ -7444,6 +7598,9 @@ const docTemplate = `{
                 },
                 "max_tokens": {
                     "type": "integer"
+                },
+                "per_child": {
+                    "type": "boolean"
                 },
                 "period_label": {
                     "type": "string"
@@ -7652,6 +7809,9 @@ const docTemplate = `{
                 "budget_key": {
                     "$ref": "#/definitions/admin.budgetKeyRequest"
                 },
+                "per_child": {
+                    "type": "boolean"
+                },
                 "scope": {
                     "type": "string"
                 },
@@ -7789,6 +7949,9 @@ const docTemplate = `{
                 "service_account_json_base64": {
                     "type": "string"
                 },
+                "session_sticky_keys": {
+                    "type": "boolean"
+                },
                 "type": {
                     "type": "string"
                 },
@@ -7811,6 +7974,9 @@ const docTemplate = `{
                 },
                 "max_tokens": {
                     "type": "integer"
+                },
+                "per_child": {
+                    "type": "boolean"
                 },
                 "scope": {
                     "type": "string"
@@ -7838,6 +8004,10 @@ const docTemplate = `{
                 "session_affinity": {
                     "description": "SessionAffinity keeps a detected session on the target that served it\nbefore. Omitted means enabled; false restores stateless balancing.",
                     "type": "boolean"
+                },
+                "slowdown": {
+                    "description": "Slowdown is an extra-time factor from 0.1 to 10; zero disables it.",
+                    "type": "number"
                 },
                 "source": {
                     "type": "string"
@@ -8043,6 +8213,9 @@ const docTemplate = `{
         "anthropicapi.MessagesRequest": {
             "type": "object",
             "properties": {
+                "cache_control": {
+                    "type": "object"
+                },
                 "max_tokens": {
                     "type": "integer"
                 },
@@ -8181,6 +8354,9 @@ const docTemplate = `{
         "anthropicapi.Tool": {
             "type": "object",
             "properties": {
+                "cache_control": {
+                    "type": "object"
+                },
                 "description": {
                     "type": "string"
                 },
@@ -8303,6 +8479,10 @@ const docTemplate = `{
                 },
                 "error_message": {
                     "description": "Error details (message can be long, so kept in JSON)",
+                    "type": "string"
+                },
+                "event_type": {
+                    "description": "EventType identifies non-request security lifecycle entries written\nthrough the extension authentication event recorder.",
                     "type": "string"
                 },
                 "failover": {
@@ -10399,6 +10579,9 @@ const docTemplate = `{
                 "exceeded": {
                     "type": "boolean"
                 },
+                "per_child": {
+                    "type": "boolean"
+                },
                 "period_end": {
                     "type": "string"
                 },
@@ -10450,6 +10633,9 @@ const docTemplate = `{
                 "max_tokens": {
                     "type": "integer"
                 },
+                "per_child": {
+                    "type": "boolean"
+                },
                 "period_label": {
                     "type": "string"
                 },
@@ -10468,6 +10654,9 @@ const docTemplate = `{
                 },
                 "resets_in_seconds": {
                     "type": "integer"
+                },
+                "subject": {
+                    "type": "string"
                 },
                 "tokens_remaining": {
                     "type": "integer"
@@ -10853,6 +11042,61 @@ const docTemplate = `{
                 }
             }
         },
+        "usage.SessionUsage": {
+            "type": "object",
+            "properties": {
+                "input_cost": {
+                    "type": "number",
+                    "x-nullable": true
+                },
+                "input_tokens": {
+                    "type": "integer"
+                },
+                "output_cost": {
+                    "type": "number",
+                    "x-nullable": true
+                },
+                "output_tokens": {
+                    "type": "integer"
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "session_id": {
+                    "type": "string"
+                },
+                "total_cost": {
+                    "type": "number",
+                    "x-nullable": true
+                },
+                "total_tokens": {
+                    "type": "integer"
+                },
+                "user_path": {
+                    "type": "string"
+                }
+            }
+        },
+        "usage.SessionUsageResult": {
+            "type": "object",
+            "properties": {
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/usage.SessionUsage"
+                    }
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
         "usage.ThroughputBucket": {
             "type": "object",
             "properties": {
@@ -10959,6 +11203,9 @@ const docTemplate = `{
                 },
                 "rewrite_tokens_saved": {
                     "type": "integer"
+                },
+                "session_id": {
+                    "type": "string"
                 },
                 "timestamp": {
                     "type": "string"
@@ -11137,6 +11384,10 @@ const docTemplate = `{
                 "session_affinity": {
                     "type": "boolean"
                 },
+                "slowdown": {
+                    "description": "Slowdown is an extra-time factor from 0.1 to 10; zero disables it.",
+                    "type": "number"
+                },
                 "source": {
                     "type": "string"
                 },
@@ -11188,6 +11439,10 @@ const docTemplate = `{
                 "session_affinity": {
                     "description": "SessionAffinity keeps requests of one detected session on the target that\nserved it before, while that target stays available. Tri-state: nil means\nenabled (the default); explicit false restores stateless balancing.",
                     "type": "boolean"
+                },
+                "slowdown": {
+                    "description": "Slowdown is an extra-time factor from 0.1 to 10; zero disables it. Nil\nleaves the setting unspecified so an alias can inherit its target model.",
+                    "type": "number"
                 },
                 "source": {
                     "type": "string"

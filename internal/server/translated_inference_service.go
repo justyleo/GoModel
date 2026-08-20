@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/goccy/go-json"
 
@@ -47,6 +48,13 @@ type translatedInferenceService struct {
 	responseStoreMu          sync.RWMutex
 	conversationStore        conversationstore.Store
 	conversationStoreMu      sync.RWMutex
+	// snapshotWrites tracks background response snapshot writes so shutdown
+	// can drain them before closing the response store. snapshotMu gates new
+	// writes against the drain: a handler that outlives the HTTP drain window
+	// must not register a write after drainSnapshotWrites has begun waiting.
+	snapshotWrites   sync.WaitGroup
+	snapshotMu       sync.RWMutex
+	snapshotDraining bool
 
 	orchestrator *gateway.InferenceOrchestrator
 
@@ -135,7 +143,9 @@ func (s *translatedInferenceService) dispatchChatCompletion(c *echo.Context, req
 			result.Meta.ProviderName,
 			result.Meta.FailoverModel,
 			result.Stream,
-			nil,
+			func(stream io.ReadCloser) io.ReadCloser {
+				return result.WrapDeliveryStream(ctx, stream)
+			},
 		)
 	}
 
@@ -313,7 +323,9 @@ func (s *translatedInferenceService) dispatchResponses(c *echo.Context, req *cor
 			result.Meta.ProviderName,
 			result.Meta.FailoverModel,
 			stream,
-			nil,
+			func(stream io.ReadCloser) io.ReadCloser {
+				return result.WrapDeliveryStream(ctx, stream)
+			},
 		)
 	}
 
@@ -350,23 +362,42 @@ func (s *translatedInferenceService) dispatchResponses(c *echo.Context, req *cor
 			))
 		}
 	}
-	if err := s.storeResponseSnapshot(ctx, workflow, req, result.Response, result.Meta.ProviderType, result.Meta.ProviderName, requestID); err != nil {
-		s.recordResponseSnapshotStoreFailure(workflow, result.Response, result.Meta.ProviderType, result.Meta.ProviderName, requestID, err)
-	}
+	s.storeResponseSnapshotAsync(ctx, workflow, req, result.Response, result.Meta.ProviderType, result.Meta.ProviderName, requestID)
 
 	return c.JSON(http.StatusOK, result.Response)
 }
 
-func (s *translatedInferenceService) storeResponseSnapshot(ctx context.Context, workflow *core.Workflow, req *core.ResponsesRequest, resp *core.ResponsesResponse, providerType, providerName, requestID string) error {
+// snapshotWriteTimeout bounds one background snapshot write. It covers the
+// Create plus the Update fallback, each of which can wait up to SQLite's 5s
+// busy timeout on the shared connection.
+const snapshotWriteTimeout = 15 * time.Second
+
+// storeResponseSnapshotAsync persists the response snapshot off the request
+// path so the client never waits on storage. A failed write is already
+// non-fatal on the synchronous path (metric plus warning), so deferring it
+// only changes when the failure is observed. The snapshot is detached
+// (serialized) before the goroutine starts: the background write must not
+// share memory with the response the handler is concurrently serializing to
+// the client. The write context is detached from request cancellation, which
+// ends the moment the response is sent. drainSnapshotWrites waits for
+// in-flight writes at shutdown.
+func (s *translatedInferenceService) storeResponseSnapshotAsync(ctx context.Context, workflow *core.Workflow, req *core.ResponsesRequest, resp *core.ResponsesResponse, providerType, providerName, requestID string) {
 	store := s.currentResponseStore()
 	if store == nil || resp == nil || resp.ID == "" {
-		return nil
+		return
 	}
 	if req != nil && req.Store != nil && !*req.Store {
-		return nil
+		return
 	}
 
-	stored := &responsestore.StoredResponse{
+	failure := snapshotFailureRecord{
+		providerType:      providerType,
+		providerName:      providerName,
+		requestID:         requestID,
+		workflowVersionID: workflow.WorkflowVersionID(),
+		responseID:        resp.ID,
+	}
+	snapshot, err := responsestore.Detach(&responsestore.StoredResponse{
 		Response:           resp,
 		InputItems:         normalizedResponseInputItems(resp.ID, req),
 		Provider:           strings.TrimSpace(providerType),
@@ -375,15 +406,49 @@ func (s *translatedInferenceService) storeResponseSnapshot(ctx context.Context, 
 		RequestID:          requestID,
 		UserPath:           core.UserPathFromContext(ctx),
 		WorkflowVersionID:  workflow.WorkflowVersionID(),
+	})
+	if err != nil {
+		s.recordResponseSnapshotStoreFailure(failure, err)
+		return
 	}
-	if createErr := store.Create(ctx, stored); createErr != nil {
-		updateErr := store.Update(ctx, stored)
-		if updateErr == nil {
-			return nil
+
+	writeCtx := context.WithoutCancel(ctx)
+	scheduled := s.goSnapshotWrite(func() {
+		writeCtx, cancel := context.WithTimeout(writeCtx, snapshotWriteTimeout)
+		defer cancel()
+		if err := snapshot.Persist(writeCtx, store); err != nil {
+			s.recordResponseSnapshotStoreFailure(failure, err)
 		}
-		return core.NewProviderError("response_store", http.StatusInternalServerError, "failed to persist response", errors.Join(createErr, updateErr))
+	})
+	if !scheduled {
+		s.recordResponseSnapshotStoreFailure(failure, errors.New("server shutting down, snapshot write skipped"))
 	}
-	return nil
+}
+
+// goSnapshotWrite runs fn as a tracked background snapshot write. It reports
+// false without running fn when draining has begun: registering a write after
+// drainSnapshotWrites starts waiting would race the WaitGroup and could touch
+// a store that shutdown already closed. The read lock is held across the
+// WaitGroup registration so the drain cannot observe it as untracked.
+func (s *translatedInferenceService) goSnapshotWrite(fn func()) bool {
+	s.snapshotMu.RLock()
+	defer s.snapshotMu.RUnlock()
+	if s.snapshotDraining {
+		return false
+	}
+	s.snapshotWrites.Go(fn)
+	return true
+}
+
+// drainSnapshotWrites stops accepting new background snapshot writes and
+// blocks until every in-flight one finishes. The server calls it during
+// shutdown, before the response store closes; writes attempted afterwards are
+// skipped and recorded as store failures.
+func (s *translatedInferenceService) drainSnapshotWrites() {
+	s.snapshotMu.Lock()
+	s.snapshotDraining = true
+	s.snapshotMu.Unlock()
+	s.snapshotWrites.Wait()
 }
 
 func (s *translatedInferenceService) currentResponseStore() responsestore.Store {
@@ -410,28 +475,32 @@ func (s *translatedInferenceService) setConversationStore(store conversationstor
 	s.conversationStore = store
 }
 
-func (s *translatedInferenceService) recordResponseSnapshotStoreFailure(workflow *core.Workflow, resp *core.ResponsesResponse, providerType, providerName, requestID string, err error) {
+// snapshotFailureRecord carries the identifiers a snapshot-write failure is
+// reported with. All fields are plain strings captured on the request path so
+// the background goroutine never touches request-owned structs.
+type snapshotFailureRecord struct {
+	providerType      string
+	providerName      string
+	requestID         string
+	workflowVersionID string
+	responseID        string
+}
+
+func (s *translatedInferenceService) recordResponseSnapshotStoreFailure(rec snapshotFailureRecord, err error) {
 	observability.ResponseSnapshotStoreFailures.WithLabelValues(
-		strings.TrimSpace(providerType),
-		strings.TrimSpace(providerName),
+		strings.TrimSpace(rec.providerType),
+		strings.TrimSpace(rec.providerName),
 		"store",
 	).Inc()
 
 	slog.Warn("response snapshot store failed",
-		"request_id", requestID,
-		"provider_type", providerType,
-		"provider_name", providerName,
-		"workflow_version_id", workflow.WorkflowVersionID(),
-		"response_id", responseIDForLog(resp),
+		"request_id", rec.requestID,
+		"provider_type", rec.providerType,
+		"provider_name", rec.providerName,
+		"workflow_version_id", rec.workflowVersionID,
+		"response_id", strings.TrimSpace(rec.responseID),
 		"error", err,
 	)
-}
-
-func responseIDForLog(resp *core.ResponsesResponse) string {
-	if resp == nil {
-		return ""
-	}
-	return strings.TrimSpace(resp.ID)
 }
 
 func (s *translatedInferenceService) tryFastPathStreamingChatPassthrough(c *echo.Context, workflow *core.Workflow, req *core.ChatRequest) (bool, error) {
@@ -591,6 +660,7 @@ func (s *translatedInferenceService) handleStreamingReadCloser(
 		usageObserver := usage.NewStreamUsageObserver(s.usageLogger, model, provider, requestID, endpoint, s.pricingResolver, core.UserPathFromContext(c.Request().Context()))
 		if usageObserver != nil {
 			usageObserver.SetProviderName(providerName)
+			usageObserver.SetSessionID(core.SessionIDFromContext(c.Request().Context()))
 			usageObserver.SetLabels(core.RequestLabelsFromContext(c.Request().Context()))
 			usageObserver.SetRewriteTokensSaved(core.RewriteTokensSavedFromContext(c.Request().Context()))
 			observers = append(observers, usageObserver)

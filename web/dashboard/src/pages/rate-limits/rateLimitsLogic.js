@@ -2,6 +2,9 @@
 // and the Models-page gauge/inspector. These functions are also exercised by
 // tests/rate-limits.test.js under plain node.
 
+import * as m from "../../lib/paraglide/messages.js";
+import { formatNumber } from "../../lib/i18n/locale.js";
+
 export function defaultRateLimitForm() {
   return {
     scope: "user_path",
@@ -10,6 +13,7 @@ export function defaultRateLimitForm() {
     period_seconds: 60,
     max_requests: "",
     max_tokens: "",
+    per_child: false,
     source: "manual",
   };
 }
@@ -19,21 +23,21 @@ export function defaultRateLimitForm() {
 export function rateLimitScopeMeta(scope) {
   const meta = {
     user_path: {
-      label: "User path",
-      chip: "user path",
-      fieldLabel: "User Path",
+      label: m.rate_limits_user_path(),
+      chip: m.rate_limits_user_path_chip(),
+      fieldLabel: m.workflows_user_path(),
       placeholder: "/team/alpha",
     },
     provider: {
-      label: "Provider",
-      chip: "provider",
-      fieldLabel: "Provider Name",
+      label: m.rate_limits_provider(),
+      chip: m.rate_limits_provider_chip(),
+      fieldLabel: m.rate_limits_provider_name(),
       placeholder: "openai",
     },
     model: {
-      label: "Model",
-      chip: "model",
-      fieldLabel: "Model",
+      label: m.rate_limits_model(),
+      chip: m.rate_limits_model_chip(),
+      fieldLabel: m.rate_limits_model(),
       placeholder: "openai/gpt-4o",
     },
   };
@@ -74,15 +78,16 @@ export function rateLimitSubjectPlaceholder(form) {
 export function syncRateLimitScope(form) {
   const scope = String((form && form.scope) || "");
   form.subject = scope === "user_path" ? "/" : "";
+  form.per_child = false;
 }
 
 export function rateLimitPeriodOptions() {
   return [
-    { value: "minute", label: "Per minute" },
-    { value: "hour", label: "Per hour" },
-    { value: "day", label: "Per day" },
-    { value: "concurrent", label: "Concurrent (in-flight)" },
-    { value: "custom", label: "Custom seconds" },
+    { value: "minute", label: m.rate_limits_per_minute() },
+    { value: "hour", label: m.rate_limits_per_hour() },
+    { value: "day", label: m.rate_limits_per_day() },
+    { value: "concurrent", label: m.rate_limits_concurrent() },
+    { value: "custom", label: m.rate_limits_custom_seconds() },
   ];
 }
 
@@ -168,13 +173,17 @@ export function formatRateLimitNumber(value) {
   if (!Number.isFinite(numeric)) {
     return "0";
   }
-  return numeric.toLocaleString();
+  return formatNumber(numeric);
 }
 
 export function rateLimitUsagePercent(used, limit) {
   const usedNum = Number(used);
   const limitNum = Number(limit);
-  if (!Number.isFinite(usedNum) || !Number.isFinite(limitNum) || limitNum <= 0) {
+  if (
+    !Number.isFinite(usedNum) ||
+    !Number.isFinite(limitNum) ||
+    limitNum <= 0
+  ) {
     return 0;
   }
   const percent = Math.round((usedNum / limitNum) * 100);
@@ -189,11 +198,14 @@ export function filteredRateLimits(rules, filter) {
   const scopeOrder = { user_path: 0, provider: 1, model: 2 };
   items.sort((a, b) => {
     const scopeCompare =
-      (scopeOrder[rateLimitScope(a)] || 0) - (scopeOrder[rateLimitScope(b)] || 0);
+      (scopeOrder[rateLimitScope(a)] || 0) -
+      (scopeOrder[rateLimitScope(b)] || 0);
     if (scopeCompare !== 0) {
       return scopeCompare;
     }
-    const subjectCompare = rateLimitSubject(a).localeCompare(rateLimitSubject(b));
+    const subjectCompare = rateLimitSubject(a).localeCompare(
+      rateLimitSubject(b),
+    );
     if (subjectCompare !== 0) {
       return subjectCompare;
     }
@@ -206,8 +218,12 @@ export function filteredRateLimits(rules, filter) {
     const subject = rateLimitSubject(item).toLowerCase();
     const scope = rateLimitScopeLabel(item).toLowerCase();
     const period = rateLimitPeriodLabel(item).toLowerCase();
+    const mode = item && item.per_child ? m.rate_limits_per_child_badge() : "";
     return (
-      subject.includes(needle) || scope.includes(needle) || period.includes(needle)
+      subject.includes(needle) ||
+      scope.includes(needle) ||
+      period.includes(needle) ||
+      mode.includes(needle)
     );
   });
 }
@@ -217,6 +233,106 @@ export function normalizeRateLimitListPayload(payload) {
     return [];
   }
   return payload.rate_limits;
+}
+
+// pickRateLimitActiveScope returns the scope the tab strip should show
+// after the rule list is replaced: the current scope when it still has
+// rules, else the first populated scope in canonical order (user_path →
+// provider → model), else the current scope when the list is empty (the
+// page falls through to the global empty state). Used to keep the active
+// tab from landing on an empty scope when another scope has rules
+// (greptile P1: stale selection on initial load and after deletion).
+export function pickRateLimitActiveScope(rules, currentScope) {
+  const safe = Array.isArray(rules) ? rules : [];
+  const order = ["user_path", "provider", "model"];
+  const hasRules = (scope) =>
+    safe.some((item) => rateLimitScope(item) === scope);
+  const current = order.includes(currentScope) ? currentScope : "user_path";
+  if (hasRules(current)) {
+    return current;
+  }
+  for (const scope of order) {
+    if (hasRules(scope)) {
+      return scope;
+    }
+  }
+  return current;
+}
+
+// groupRateLimits partitions rules into the three scope buckets in the order
+// user_path → provider → model. Each top-level group is always present (even
+// when empty) so the page can render a header for every scope regardless of
+// how many rules exist. user_path and model keep their rows flat; provider
+// further nests rows by subject (provider name) so a glance at the page
+// shows which providers carry limits. Pure function — display / i18n copy
+// belongs in the component.
+export function groupRateLimits(rules) {
+  const safe = Array.isArray(rules) ? rules : [];
+
+  function sortedBySubject(items) {
+    return items
+      .slice()
+      .sort((a, b) =>
+        rateLimitSubject(a).localeCompare(rateLimitSubject(b)),
+      );
+  }
+
+  function partitionByScope(scope) {
+    const items = safe.filter((item) => rateLimitScope(item) === scope);
+    const rows = sortedBySubject(items);
+    if (scope !== "provider") {
+      return { rows, subGroups: null };
+    }
+    const buckets = new Map();
+    for (const item of rows) {
+      const subject = rateLimitSubject(item);
+      const key = "provider-subject:" + subject;
+      if (!buckets.has(key)) {
+        buckets.set(key, {
+          key,
+          subject,
+          display_name: subject,
+          rows: [],
+        });
+      }
+      buckets.get(key).rows.push(item);
+    }
+    const subGroups = Array.from(buckets.values()).sort((a, b) =>
+      String(a.display_name).localeCompare(String(b.display_name)),
+    );
+    return { rows, subGroups };
+  }
+
+  const userPath = partitionByScope("user_path");
+  const provider = partitionByScope("provider");
+  const model = partitionByScope("model");
+
+  return [
+    {
+      key: "scope:user_path",
+      scope: "user_path",
+      display_name: rateLimitScopeMeta("user_path").label,
+      rows: userPath.rows,
+      subGroups: null,
+      count: userPath.rows.length,
+    },
+    {
+      key: "scope:provider",
+      scope: "provider",
+      display_name: rateLimitScopeMeta("provider").label,
+      rows: provider.rows,
+      subGroups: provider.subGroups,
+      count: provider.rows.length,
+    },
+    {
+      key: "scope:model",
+      scope: "model",
+      display_name: rateLimitScopeMeta("model").label,
+      rows: model.rows,
+      subGroups: null,
+      count: model.rows.length,
+    },
+  ];
 }
 
 // Mirrors the server's per-scope subject normalization so an edit
@@ -261,7 +377,7 @@ export function rateLimitFormPayload(formInput) {
   const scope = String(form.scope || "user_path");
   const subject = String(form.subject || "").trim();
   if (scope !== "user_path" && !subject) {
-    return { error: rateLimitSubjectFieldLabel(form) + " is required." };
+    return { error: m.rate_limits_field_required({ field: rateLimitSubjectFieldLabel(form) }) };
   }
   const isConcurrent = String(form.period || "") === "concurrent";
   // Reject blank custom seconds before Number(): Number('') is 0,
@@ -272,7 +388,7 @@ export function rateLimitFormPayload(formInput) {
     rawPeriodSeconds === null ||
     rawPeriodSeconds === undefined
   ) {
-    return { error: "Period seconds is required." };
+    return { error: m.rate_limits_period_required() };
   }
   const periodSeconds = Number(rawPeriodSeconds);
   if (
@@ -282,7 +398,7 @@ export function rateLimitFormPayload(formInput) {
   ) {
     return {
       error:
-        "Period seconds must be a positive integer (0 only for the concurrent period).",
+        m.rate_limits_period_invalid(),
     };
   }
   const maxRequests = String(
@@ -296,27 +412,28 @@ export function rateLimitFormPayload(formInput) {
       : form.max_tokens,
   ).trim();
   if (!maxRequests && !maxTokens) {
-    return { error: "Set max requests, max tokens, or both." };
+    return { error: m.rate_limits_limit_required() };
   }
   if (isConcurrent && maxTokens) {
-    return { error: "Token limits are not valid for the concurrent period." };
+    return { error: m.rate_limits_concurrent_tokens_invalid() };
   }
   const payload = {
     scope: scope,
     subject: subject || "/",
+    per_child: scope === "user_path" && Boolean(form.per_child),
     limit_key: { period_seconds: periodSeconds },
   };
   if (maxRequests) {
     const parsed = Number(maxRequests);
     if (!Number.isInteger(parsed) || parsed <= 0) {
-      return { error: "Max requests must be a positive integer." };
+      return { error: m.rate_limits_requests_invalid() };
     }
     payload.max_requests = parsed;
   }
   if (maxTokens) {
     const parsed = Number(maxTokens);
     if (!Number.isInteger(parsed) || parsed <= 0) {
-      return { error: "Max tokens must be a positive integer." };
+      return { error: m.rate_limits_tokens_invalid() };
     }
     payload.max_tokens = parsed;
   }
@@ -378,7 +495,7 @@ export function rateLimitInspectorSections(inspectorInput, rulesInput) {
   if (inspector.kind === "model") {
     sections.push({
       key: "model",
-      title: "Model limits",
+      title: m.rate_limits_model_limits(),
       scope: "model",
       subject: rateLimitInspectorQualifiedModel(inspector),
       hint: "",
@@ -389,12 +506,12 @@ export function rateLimitInspectorSections(inspectorInput, rulesInput) {
   }
   sections.push({
     key: "provider",
-    title: "Provider limits (" + inspector.provider + ")",
+    title: m.rate_limits_provider_limits({ provider: inspector.provider }),
     scope: "provider",
     subject: inspector.provider,
     hint:
       inspector.kind === "model"
-        ? "Shared by every model routed to this provider."
+        ? m.rate_limits_provider_hint()
         : "",
     items: rules.filter((rule) =>
       rateLimitRuleMatchesProvider(rule, inspector.provider),
@@ -402,10 +519,10 @@ export function rateLimitInspectorSections(inspectorInput, rulesInput) {
   });
   sections.push({
     key: "global",
-    title: "Global limits",
+    title: m.rate_limits_global_limits(),
     scope: "user_path",
     subject: "/",
-    hint: "Root user-path rules throttle all traffic. Narrower user-path rules also apply, per consumer.",
+    hint: m.rate_limits_global_hint(),
     items: rules.filter(
       (rule) =>
         rateLimitScope(rule) === "user_path" && rateLimitSubject(rule) === "/",
@@ -475,23 +592,26 @@ export function rateLimitGaugeClassForProvider(rulesInput, provider) {
 }
 
 export function rateLimitGaugeTitle(subject, gaugeClass) {
-  const base = "Rate limits for " + subject;
+  const base = m.rate_limits_for({ subject });
   if (gaugeClass === "table-action-btn-active") {
-    return base + " (direct limits configured)";
+    return base + " (" + m.rate_limits_direct() + ")";
   }
   if (gaugeClass) {
-    return base + " (inherited limits apply)";
+    return base + " (" + m.rate_limits_inherited() + ")";
   }
   return base;
 }
 
 export function rateLimitInspectorSummary(item) {
+  if (item && item.per_child) {
+    return m.rate_limits_per_child_summary();
+  }
   if (rateLimitIsConcurrent(item)) {
     return (
-      formatRateLimitNumber(item.in_flight) +
-      " of " +
-      formatRateLimitNumber(item.max_requests) +
-      " in flight"
+      m.rate_limits_in_flight_progress({
+        used: formatRateLimitNumber(item.in_flight),
+        limit: formatRateLimitNumber(item.max_requests),
+      })
     );
   }
   const parts = [];

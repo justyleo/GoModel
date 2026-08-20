@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/enterpilot/gomodel/internal/anthropicapi"
 	"github.com/enterpilot/gomodel/internal/core"
 	"github.com/enterpilot/gomodel/internal/llmclient"
 	"github.com/enterpilot/gomodel/internal/providers"
@@ -5199,6 +5200,189 @@ func TestPassthrough(t *testing.T) {
 	}
 }
 
+func TestSetHeadersOAuthToken(t *testing.T) {
+	tests := []struct {
+		name       string
+		key        string
+		wantAPIKey string
+		wantAuth   string
+		wantBeta   string
+	}{
+		{
+			name:       "api key uses x-api-key",
+			key:        "sk-ant-api03-abc",
+			wantAPIKey: "sk-ant-api03-abc",
+		},
+		{
+			name:     "oauth token uses bearer and oauth beta",
+			key:      "sk-ant-oat01-abc",
+			wantAuth: "Bearer sk-ant-oat01-abc",
+			wantBeta: oauthBetaFlag,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &Provider{keys: providers.NewKeyring(tt.key)}
+			req := httptest.NewRequest(http.MethodPost, "/messages", nil)
+			p.setHeaders(req)
+
+			if got := req.Header.Get("x-api-key"); got != tt.wantAPIKey {
+				t.Errorf("x-api-key = %q, want %q", got, tt.wantAPIKey)
+			}
+			if got := req.Header.Get("Authorization"); got != tt.wantAuth {
+				t.Errorf("Authorization = %q, want %q", got, tt.wantAuth)
+			}
+			if got := req.Header.Get(anthropicBetaHeader); got != tt.wantBeta {
+				t.Errorf("anthropic-beta = %q, want %q", got, tt.wantBeta)
+			}
+			if got := req.Header.Get("anthropic-version"); got != anthropicAPIVersion {
+				t.Errorf("anthropic-version = %q, want %q", got, anthropicAPIVersion)
+			}
+		})
+	}
+}
+
+func TestPassthroughOAuthToken(t *testing.T) {
+	tests := []struct {
+		name       string
+		clientBeta string
+		wantBeta   []string
+	}{
+		{
+			name:     "no client beta keeps provider oauth beta",
+			wantBeta: []string{oauthBetaFlag},
+		},
+		{
+			name:       "client beta merged with oauth flag",
+			clientBeta: "claude-code-20250219,interleaved-thinking-2025-05-14",
+			wantBeta:   []string{"claude-code-20250219,interleaved-thinking-2025-05-14", oauthBetaFlag},
+		},
+		{
+			name:       "client beta already containing oauth flag unchanged",
+			clientBeta: "claude-code-20250219," + oauthBetaFlag,
+			wantBeta:   []string{"claude-code-20250219," + oauthBetaFlag},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var gotAuth, gotAPIKey string
+			var gotBeta []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotAuth = r.Header.Get("Authorization")
+				gotAPIKey = r.Header.Get("x-api-key")
+				gotBeta = r.Header.Values(anthropicBetaHeader)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			defer server.Close()
+
+			provider := NewWithHTTPClient("sk-ant-oat01-abc", server.Client(), llmclient.Hooks{})
+			provider.SetBaseURL(server.URL)
+
+			headers := http.Header{"Content-Type": {"application/json"}}
+			if tt.clientBeta != "" {
+				headers.Set(anthropicBetaHeader, tt.clientBeta)
+			}
+			resp, err := provider.Passthrough(context.Background(), &core.PassthroughRequest{
+				Method:   http.MethodPost,
+				Endpoint: "messages",
+				Body:     io.NopCloser(strings.NewReader(`{"model":"claude-sonnet-5"}`)),
+				Headers:  headers,
+			})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			defer func() {
+				_ = resp.Body.Close()
+			}()
+
+			if gotAuth != "Bearer sk-ant-oat01-abc" {
+				t.Errorf("Authorization = %q, want Bearer token", gotAuth)
+			}
+			if gotAPIKey != "" {
+				t.Errorf("x-api-key = %q, want empty", gotAPIKey)
+			}
+			if len(gotBeta) != len(tt.wantBeta) {
+				t.Fatalf("anthropic-beta values = %v, want %v", gotBeta, tt.wantBeta)
+			}
+			for i := range gotBeta {
+				if gotBeta[i] != tt.wantBeta[i] {
+					t.Errorf("anthropic-beta[%d] = %q, want %q", i, gotBeta[i], tt.wantBeta[i])
+				}
+			}
+		})
+	}
+}
+
+// A keyring mixing OAuth tokens and API keys must keep each request
+// self-consistent: the oauth beta merge and the auth header always describe
+// the credential actually dispatched.
+func TestPassthroughMixedKeyringConsistency(t *testing.T) {
+	type observed struct {
+		auth   string
+		apiKey string
+		beta   string
+	}
+	var got []observed
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, observed{
+			auth:   r.Header.Get("Authorization"),
+			apiKey: r.Header.Get("x-api-key"),
+			beta:   strings.Join(r.Header.Values(anthropicBetaHeader), ","),
+		})
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+
+	p := &Provider{
+		keys:                 providers.NewKeyring("sk-ant-oat01-a", "sk-ant-api03-b"),
+		batchResultEndpoints: make(map[string]map[string]string),
+	}
+	cfg := llmclient.DefaultConfig("anthropic", server.URL)
+	p.client = llmclient.NewWithHTTPClient(server.Client(), cfg, p.setHeaders)
+
+	for range 4 {
+		headers := http.Header{"Content-Type": {"application/json"}}
+		headers.Set(anthropicBetaHeader, "claude-code-20250219")
+		resp, err := p.Passthrough(context.Background(), &core.PassthroughRequest{
+			Method:   http.MethodPost,
+			Endpoint: "messages",
+			Body:     io.NopCloser(strings.NewReader(`{"model":"claude-sonnet-5"}`)),
+			Headers:  headers,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		_ = resp.Body.Close()
+	}
+
+	sawOAuth, sawAPIKey := false, false
+	for i, o := range got {
+		hasOAuthBeta := strings.Contains(o.beta, oauthBetaFlag)
+		switch {
+		case o.auth != "":
+			sawOAuth = true
+			if o.apiKey != "" {
+				t.Errorf("request %d: both Authorization and x-api-key set", i)
+			}
+			if !hasOAuthBeta {
+				t.Errorf("request %d: OAuth credential without oauth beta (beta = %q)", i, o.beta)
+			}
+		case o.apiKey != "":
+			sawAPIKey = true
+			if hasOAuthBeta {
+				t.Errorf("request %d: API key with oauth beta (beta = %q)", i, o.beta)
+			}
+		default:
+			t.Errorf("request %d: no credential sent", i)
+		}
+	}
+	if !sawOAuth || !sawAPIKey {
+		t.Fatalf("rotation did not cover both credentials (oauth=%v apiKey=%v)", sawOAuth, sawAPIKey)
+	}
+}
+
 func TestResolveDefaultMaxTokens(t *testing.T) {
 	tests := []struct {
 		name string
@@ -5236,5 +5420,133 @@ func TestConvertToAnthropicRequest_HonoursDefaultMaxTokensEnv(t *testing.T) {
 	}
 	if got.MaxTokens != 32768 {
 		t.Errorf("MaxTokens = %d, want 32768", got.MaxTokens)
+	}
+}
+
+func TestConvertToAnthropicRequestSystemRoleMessages(t *testing.T) {
+	cacheMarker := core.UnknownJSONFieldsFromMap(map[string]json.RawMessage{
+		"cache_control": json.RawMessage(`{"type":"ephemeral"}`),
+	})
+	messages := []core.Message{
+		{Role: "system", Content: "leading instructions"},
+		{Role: "user", Content: "hi"},
+		{Role: "assistant", Content: "hello"},
+		{Role: "system", Content: []core.ContentPart{
+			{Type: "text", Text: "mid-conversation reminder", ExtraFields: cacheMarker},
+		}},
+		{Role: "user", Content: "continue"},
+	}
+
+	t.Run("supported model keeps mid-conversation system in place", func(t *testing.T) {
+		out, err := convertToAnthropicRequest(&core.ChatRequest{
+			Model:    "claude-fable-5",
+			Messages: messages,
+		})
+		if err != nil {
+			t.Fatalf("convertToAnthropicRequest() error = %v", err)
+		}
+		if out.System != "leading instructions" {
+			t.Fatalf("System = %#v, want only the leading instructions", out.System)
+		}
+		if len(out.Messages) != 4 {
+			t.Fatalf("len(Messages) = %d, want 4 (user, assistant, system, user)", len(out.Messages))
+		}
+		if out.Messages[2].Role != "system" {
+			t.Fatalf("Messages[2].Role = %q, want system", out.Messages[2].Role)
+		}
+		blocks, ok := out.Messages[2].Content.([]anthropicContentBlock)
+		if !ok || len(blocks) != 1 {
+			t.Fatalf("Messages[2].Content = %#v, want one text block", out.Messages[2].Content)
+		}
+		if blocks[0].Text != "mid-conversation reminder" {
+			t.Fatalf("system block text = %q", blocks[0].Text)
+		}
+		if string(blocks[0].CacheControl) != `{"type":"ephemeral"}` {
+			t.Fatalf("system block cache_control = %q, want ephemeral marker", blocks[0].CacheControl)
+		}
+	})
+
+	t.Run("legacy model hoists mid-conversation system into the system prompt", func(t *testing.T) {
+		out, err := convertToAnthropicRequest(&core.ChatRequest{
+			Model:    "claude-sonnet-4-5-20250929",
+			Messages: messages,
+		})
+		if err != nil {
+			t.Fatalf("convertToAnthropicRequest() error = %v", err)
+		}
+		if len(out.Messages) != 3 {
+			t.Fatalf("len(Messages) = %d, want 3 (user, assistant, user)", len(out.Messages))
+		}
+		blocks, ok := out.System.([]anthropicContentBlock)
+		if !ok || len(blocks) != 2 {
+			t.Fatalf("System = %#v, want leading + hoisted blocks", out.System)
+		}
+		if blocks[1].Text != "mid-conversation reminder" || string(blocks[1].CacheControl) != `{"type":"ephemeral"}` {
+			t.Fatalf("hoisted block = %+v, want reminder with cache_control", blocks[1])
+		}
+	})
+}
+
+func TestSupportsSystemRoleMessages(t *testing.T) {
+	for model, want := range map[string]bool{
+		"claude-fable-5":             true,
+		"claude-mythos-5":            true,
+		"claude-opus-4-8-20260301":   true,
+		"claude-opus-5-20260115":     true,
+		"claude-sonnet-5-20250929":   true,
+		"claude-sonnet-4-5-20250929": false,
+		"claude-opus-4-6":            false,
+		"claude-haiku-4-5-20251001":  false,
+		"claude-3-5-haiku-20241022":  false,
+	} {
+		if got := supportsSystemRoleMessages(model); got != want {
+			t.Errorf("supportsSystemRoleMessages(%q) = %v, want %v", model, got, want)
+		}
+	}
+}
+
+// TestMessagesCacheBreakpointsSurviveTranslation pins the end-to-end invariant
+// that broke prompt caching for Claude Code sessions: a /v1/messages request
+// whose moving cache_control breakpoint rides on an interleaved system-role
+// message must reach the provider with all breakpoints intact and in place.
+func TestMessagesCacheBreakpointsSurviveTranslation(t *testing.T) {
+	decoded, err := anthropicapi.DecodeMessagesRequest([]byte(`{
+		"model": "claude-fable-5",
+		"max_tokens": 100,
+		"system": [
+			{"type":"text","text":"base prompt"},
+			{"type":"text","text":"stable context","cache_control":{"type":"ephemeral"}}
+		],
+		"messages": [
+			{"role":"user","content":[{"type":"text","text":"hi"}]},
+			{"role":"assistant","content":[{"type":"text","text":"hello"}]},
+			{"role":"system","content":[{"type":"text","text":"reminder","cache_control":{"type":"ephemeral"}}]}
+		]
+	}`))
+	if err != nil {
+		t.Fatalf("DecodeMessagesRequest: %v", err)
+	}
+	chat, err := anthropicapi.ToChatRequest(decoded)
+	if err != nil {
+		t.Fatalf("ToChatRequest: %v", err)
+	}
+	out, err := convertToAnthropicRequest(chat)
+	if err != nil {
+		t.Fatalf("convertToAnthropicRequest: %v", err)
+	}
+	wire, err := json.Marshal(out)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if got := strings.Count(string(wire), "cache_control"); got != 2 {
+		t.Fatalf("wire body carries %d cache_control markers, want 2: %s", got, wire)
+	}
+	last := out.Messages[len(out.Messages)-1]
+	if last.Role != "system" {
+		t.Fatalf("last wire message role = %q, want the trailing system reminder", last.Role)
+	}
+	blocks, ok := last.Content.([]anthropicContentBlock)
+	if !ok || len(blocks) != 1 || len(blocks[0].CacheControl) == 0 {
+		t.Fatalf("trailing system message = %#v, want one block with cache_control", last.Content)
 	}
 }

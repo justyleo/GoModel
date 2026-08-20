@@ -138,6 +138,7 @@ func New(provider core.RoutableProvider, cfg *Config) *Server {
 			AllowOverwritingRoute: true,
 			NotFoundHandler:       handleRouteNotFound,
 		}),
+		JSONSerializer: goJSONSerializer{},
 	})
 	e.Logger = slog.Default()
 	basePath := configuredBasePath(cfg)
@@ -311,19 +312,13 @@ func New(provider core.RoutableProvider, cfg *Config) *Server {
 	}
 	e.Use(middleware.BodyLimit(parseBodySizeLimitBytes(bodySizeLimit)))
 
-	// Request ID middleware (always active — ensures every request has a unique ID
-	// for usage tracking, audit logging, and response correlation)
-	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c *echo.Context) error {
-			req, id := ensureRequestID(c.Request())
-			c.SetRequest(req)
-			c.Response().Header().Set("X-Request-ID", id)
-			return next(c)
-		}
-	})
 	e.Use(modelInteractionWriteDeadlineMiddleware())
 
-	// Ingress capture (before auth/audit/model validation so they can consume shared raw request state)
+	// Ingress capture (before auth/audit/model validation so they can consume
+	// shared raw request state). Also assigns the per-request ID: the snapshot
+	// middleware runs unconditionally and calls ensureRequestID first thing, so
+	// a separate request-ID middleware would just repeat that work (a second
+	// context wrap + request copy) on every request.
 	userPathHeaderName := configuredUserPathHeader(cfg)
 	handler.userPathHeaderName = userPathHeaderName
 	e.Use(RequestSnapshotCapture(userPathHeaderName))
@@ -564,8 +559,8 @@ func (s *Server) StartWithListener(ctx context.Context, listener net.Listener) e
 
 // Shutdown releases server resources. The HTTP server itself is stopped by
 // cancelling the context passed to Start; this method drains any in-flight
-// response cache writes, closes the cache store, and closes the response and
-// conversation stores.
+// response cache and snapshot writes, closes the cache store, and closes the
+// response and conversation stores.
 func (s *Server) Shutdown(_ context.Context) error {
 	var firstErr error
 	if s.responseCacheMiddleware != nil {
@@ -573,6 +568,7 @@ func (s *Server) Shutdown(_ context.Context) error {
 			firstErr = err
 		}
 	}
+	s.handler.drainSnapshotWrites()
 	if s.responseStore != nil {
 		if err := s.responseStore.Close(); err != nil {
 			if firstErr == nil {
