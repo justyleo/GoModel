@@ -452,6 +452,60 @@ func TestModelRegistry(t *testing.T) {
 		}
 	})
 
+	t.Run("ConfiguredModelsMergeKeepsPreviousInventoryWhenUpstreamRefreshFails", func(t *testing.T) {
+		registry := NewModelRegistry()
+		mock := &registryMockProvider{
+			name: "test",
+			modelsResponse: &core.ModelsResponse{
+				Object: "list",
+				Data: []core.Model{
+					{ID: "upstream-only", Object: "model", OwnedBy: "upstream"},
+				},
+			},
+		}
+		registry.RegisterProviderWithNameAndType(mock, "test", "test-type")
+		registry.SetProviderConfiguredModels("test", []string{"configured-only"})
+
+		if err := registry.Initialize(context.Background()); err != nil {
+			t.Fatalf("initial Initialize() error = %v", err)
+		}
+
+		mock.err = errors.New("models unavailable")
+		if err := registry.Initialize(context.Background()); err != nil {
+			t.Fatalf("fallback Initialize() error = %v", err)
+		}
+
+		for _, modelID := range []string{"upstream-only", "configured-only"} {
+			if !registry.Supports(modelID) {
+				t.Fatalf("expected failed merge refresh to keep %q", modelID)
+			}
+		}
+		snapshots := registry.ProviderRuntimeSnapshots()
+		if len(snapshots) != 1 {
+			t.Fatalf("snapshots = %d, want 1", len(snapshots))
+		}
+		if !strings.Contains(snapshots[0].LastModelFetchError, "models unavailable") {
+			t.Fatalf("LastModelFetchError = %q, want upstream error preserved", snapshots[0].LastModelFetchError)
+		}
+
+		mock.err = nil
+		mock.modelsResponse = &core.ModelsResponse{
+			Object: "list",
+			Data:   []core.Model{{ID: "replacement", Object: "model", OwnedBy: "upstream"}},
+		}
+		if err := registry.Initialize(context.Background()); err != nil {
+			t.Fatalf("recovery Initialize() error = %v", err)
+		}
+		if registry.Supports("upstream-only") {
+			t.Fatal("recovered merge refresh kept an upstream model that was removed")
+		}
+		for _, modelID := range []string{"replacement", "configured-only"} {
+			if !registry.Supports(modelID) {
+				t.Fatalf("expected recovered merge refresh to support %q", modelID)
+			}
+		}
+	})
+
 	t.Run("ConfiguredModelsDefaultModeMergesEmptyUpstreamWithConfiguredModels", func(t *testing.T) {
 		registry := NewModelRegistry()
 		mock := &registryMockProvider{

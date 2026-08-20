@@ -87,6 +87,15 @@ func (r *ModelRegistry) snapshotProviders() ([]core.Provider, map[core.Provider]
 	return providers, providerTypes, providerNames
 }
 
+func (r *ModelRegistry) snapshotProviderModelsResponse(providerName string, provider core.Provider) *core.ModelsResponse {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.providerNames[provider] != providerName {
+		return nil
+	}
+	return modelsResponseFromProviderMap(r.modelsByProvider[providerName])
+}
+
 // fetchedInventory captures the result of one full provider fetch sweep.
 // Shared by initial population and full refresh.
 type fetchedInventory struct {
@@ -168,6 +177,15 @@ func (r *ModelRegistry) fetchAllProviderModels(
 		configuredReason := results[i].configuredReason
 		fetchAt := results[i].fetchAt
 		err := results[i].err
+		if configuredProviderModelsMode == config.ConfiguredProviderModelsModeMerge &&
+			(configuredReason == configuredProviderModelsUpstreamError || configuredReason == configuredProviderModelsUpstreamNil) {
+			// A configured fallback cannot reproduce upstream-only models. Keep
+			// the previous inventory until a later live refresh succeeds.
+			previous := r.snapshotProviderModelsResponse(providerName, provider)
+			if previous != nil && len(previous.Data) > 0 {
+				resp = mergedConfiguredProviderModelsResponse(providerName, providerTypes[provider], configuredModels, previous, fetchAt.Unix())
+			}
+		}
 		var configuredUpstreamError string
 		if configuredReason != configuredProviderModelsNotApplied {
 			attrs := []any{
